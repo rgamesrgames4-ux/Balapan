@@ -1,0 +1,155 @@
+import { ANIMAL_BY_ID } from './animals';
+import type { AnimalId, BroadcastMessage } from './types';
+
+function labelAnimal(id: AnimalId, playerId: AnimalId): string {
+  const spec = ANIMAL_BY_ID[id];
+  return id === playerId ? `P1 ${spec.name}` : spec.name;
+}
+
+export function getGateCountdownMessage(
+  raceNumber: number,
+  trackScreens = 5,
+  modeName?: string,
+): BroadcastMessage {
+  const modeLabel = modeName ? `${modeName} (${trackScreens} Layar)` : `Lintasan ${trackScreens} Layar`;
+  return {
+    mood: 'normal',
+    banner: `Siaran Langsung · ${modeLabel}`,
+    liveText: `Balapan ${raceNumber}, seluruh 8 hewan siap di gerbang start!`,
+    analystText: `Perhatikan lonjakan awal dan atur stamina untuk lintasan ${trackScreens} layar.`,
+  };
+}
+
+export function getRaceStartMessage(playerId: AnimalId): BroadcastMessage {
+  const pName = ANIMAL_BY_ID[playerId].name;
+  return {
+    mood: 'normal',
+    banner: 'Gerbang Terbuka · Start Serentak!',
+    liveText: 'Gerbang terbuka! Delapan peserta melesat bersamaan!',
+    analystText: `P1 mengendalikan ${pName}. Hemat energi di layar awal, tancap gas di tikungan akhir!`,
+  };
+}
+
+export function getLeadChangeMessage(
+  leaderId: AnimalId,
+  secondId: AnimalId,
+  playerId: AnimalId,
+  remainingMeters: number,
+  trackScreens = 5,
+): BroadcastMessage {
+  const leader = labelAnimal(leaderId, playerId);
+  const second = labelAnimal(secondId, playerId);
+  if (remainingMeters <= 1200) {
+    return {
+      mood: 'lead_change',
+      banner: 'Perebutan Posisi Puncak · Lintasan Akhir!',
+      liveText: `Memasuki fase akhir! ${leader} memimpin ketat dibayangi ${second}!`,
+      analystText: 'Di sini stamina sejati dan jurus spesial setiap hewan diuji habis-habisan!',
+    };
+  }
+  return {
+    mood: 'lead_change',
+    banner: 'Pergantian Pemimpin Balapan!',
+    liveText: `${leader} mengambil alih posisi terdepan! ${second} terus menempel!`,
+    analystText: `Sisa ${remainingMeters}m menuju garis finish di tengah layar ke-${trackScreens}.`,
+  };
+}
+
+export function getSkillMessage(
+  actorId: AnimalId,
+  playerId: AnimalId,
+): BroadcastMessage {
+  const spec = ANIMAL_BY_ID[actorId];
+  const label = labelAnimal(actorId, playerId);
+  return {
+    mood: 'happening',
+    banner: 'Jurus Spesial Aktif!',
+    liveText: `${label} mengaktifkan ${spec.skillName}! Melesat seperti roket!`,
+    analystText: `${spec.skillDesc} — lawan di sekitar langsung kewalahan mengejar!`,
+  };
+}
+
+export function getDopingMessage(
+  actorId: AnimalId,
+  playerId: AnimalId,
+  duration: number,
+): BroadcastMessage {
+  const label = labelAnimal(actorId, playerId);
+  return {
+    mood: 'climax',
+    banner: `Doping Daya Ledak ${duration} Detik!`,
+    liveText: `${label} mengaktifkan Doping Daya Ledak ${duration} detik! Kecepatan meledak drastis!`,
+    analystText: `Akselerasi penuh selama ${duration} detik penuh — lawan langsung tertinggal di belakang!`,
+  };
+}
+
+export function getPowerNapMessage(actorId: AnimalId, playerId: AnimalId): BroadcastMessage {
+  const label = labelAnimal(actorId, playerId);
+  return {
+    mood: 'happening',
+    banner: 'Kejadian Unik di Lintasan!',
+    liveText: `${label} mendadak tidur siang singkat di tengah lintasan!`,
+    analystText: 'Strategi nekat! Tidur kilat ini memulihkan stamina penuh sebelum melesat lagi.',
+  };
+}
+
+export function getNapWakeMessage(actorId: AnimalId, playerId: AnimalId): BroadcastMessage {
+  const label = labelAnimal(actorId, playerId);
+  return {
+    mood: 'happening',
+    banner: 'Bangun & Langsung Ngebut!',
+    liveText: `${label} terbangun segar dan langsung tancap gas mengejar ketertinggalan!`,
+    analystText: 'Stamina terisi penuh! Awas lonjakan mendadak dari belakang!',
+  };
+}
+
+export function getFinalStretchMessage(
+  leaderId: AnimalId,
+  playerId: AnimalId,
+  trackScreens = 5,
+): BroadcastMessage {
+  const leader = labelAnimal(leaderId, playerId);
+  return {
+    mood: 'climax',
+    banner: `Klimaks · Memasuki Layar Ke-${trackScreens}!`,
+    liveText: `Garis FINISH di depan mata! ${leader} melesat menuju ruang finish!`,
+    analystText: 'Semua pelari menghabiskan sisa tenaga terakhir! Siapa yang menyentuh garis dulu?',
+  };
+}
+
+export function getPhotoFinishMessage(
+  firstId: AnimalId,
+  secondId: AnimalId,
+  playerId: AnimalId,
+): BroadcastMessage {
+  const first = labelAnimal(firstId, playerId);
+  const second = labelAnimal(secondId, playerId);
+  return {
+    mood: 'climax',
+    banner: 'Klimaks · Duel Ketat Foto Finish!',
+    liveText: `Finish super ketat! ${first} atau ${second}?! Masuk tayangan lambat!`,
+    analystText: 'Hampir bersamaan secara kasat mata! Kita pastikan lewat kamera Foto Finish!',
+  };
+}
+
+export function getFinishWinnerMessage(
+  winnerId: AnimalId,
+  playerId: AnimalId,
+  wasPhotoFinish: boolean,
+): BroadcastMessage {
+  const winner = labelAnimal(winnerId, playerId);
+  if (wasPhotoFinish) {
+    return {
+      mood: 'finish',
+      banner: 'Hasil Resmi Foto Finish!',
+      liveText: `GOAL! Juara 1 adalah ${winner} dengan selisih tipis yang dramatis!`,
+      analystText: 'Semua hewan kini beristirahat di area finish setengah layar. Balapan spektakuler!',
+    };
+  }
+  return {
+    mood: 'finish',
+    banner: 'Finish · Penentuan Juara!',
+    liveText: `GOAL! Juara 1 diraih ${winner} dengan kemenangan meyakinkan!`,
+    analystText: 'Melintasi garis finish dengan penuh gaya dan meluncur masuk ke area finish!',
+  };
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Derby Hewan 5 Layar",
+  "description": "Game balapan 8 hewan bergaya siaran langsung derby: pilih 1 hewan sebagai Player 1 (Manusia) melawan 7 AI melintasi lapangan 5x layar dengan ruang garis finish setengah layar.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
