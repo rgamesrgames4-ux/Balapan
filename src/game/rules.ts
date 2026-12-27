@@ -18,6 +18,8 @@ import {
 } from './constants';
 import type {
   AiCoinsMap,
+  AiDiamondsMap,
+  AiDopingMap,
   AnimalId,
   AnimalSpec,
   AnimalTraining,
@@ -301,6 +303,25 @@ export function exchangeCoinsForDiamonds(
   };
 }
 
+export function exchangeDiamondsForCoins(
+  coins: number,
+  diamonds: number,
+  diamondCount = 1,
+): { ok: boolean; coins: number; diamonds: number; gainedCoins: number; spentDiamonds: number } {
+  const qty = Math.max(1, Math.floor(diamondCount));
+  if (diamonds < qty) {
+    return { ok: false, coins, diamonds, gainedCoins: 0, spentDiamonds: 0 };
+  }
+  const gainedCoins = qty * COINS_PER_DIAMOND;
+  return {
+    ok: true,
+    coins: coins + gainedCoins,
+    diamonds: diamonds - qty,
+    gainedCoins,
+    spentDiamonds: qty,
+  };
+}
+
 export function buyDopingWithDiamonds(
   diamonds: number,
   inventory: DopingInventory,
@@ -496,6 +517,40 @@ export function getAiCoins(
     : INITIAL_COINS;
 }
 
+export function getAiDiamonds(
+  aiDiamondsMap: AiDiamondsMap | undefined,
+  id: AnimalId,
+): number {
+  const val = aiDiamondsMap?.[id];
+  return typeof val === 'number' && Number.isFinite(val)
+    ? Math.max(0, Math.floor(val))
+    : 0;
+}
+
+export function getAiDopingInventory(
+  aiDopingMap: AiDopingMap | undefined,
+  id: AnimalId,
+): DopingInventory {
+  const entry = aiDopingMap?.[id];
+  if (!entry) return createEmptyDopingInventory();
+  return {
+    1: Math.max(0, Math.floor(entry[1] ?? 0)),
+    2: Math.max(0, Math.floor(entry[2] ?? 0)),
+    3: Math.max(0, Math.floor(entry[3] ?? 0)),
+    4: Math.max(0, Math.floor(entry[4] ?? 0)),
+    5: Math.max(0, Math.floor(entry[5] ?? 0)),
+  };
+}
+
+export function countTotalDoping(inventory: DopingInventory | undefined): number {
+  if (!inventory) return 0;
+  let total = 0;
+  for (const dur of DOPING_DURATIONS) {
+    total += Math.max(0, Math.floor(inventory[dur] ?? 0));
+  }
+  return total;
+}
+
 export function awardAiRaceCoins(
   aiCoinsMap: AiCoinsMap,
   standings: ReadonlyArray<{ id: AnimalId; isHuman: boolean; rank: number }>,
@@ -508,29 +563,96 @@ export function awardAiRaceCoins(
   return next;
 }
 
+/**
+ * Awards post-race coins & diamonds to AI competitors:
+ * - Standard race coin rewards for all 7 AIs
+ * - +1 Diamond bonus for an AI winning 1st place in a race
+ * - Exact Lomba trophy bonus coins & diamonds (J1: 3000+3, J2: 2000+2, J3: 1000+1) for AI trophy winners
+ */
+export function awardAiRaceRewards(
+  aiCoinsMap: AiCoinsMap,
+  aiDiamondsMap: AiDiamondsMap,
+  standings: ReadonlyArray<{ id: AnimalId; isHuman: boolean; rank: number }>,
+  awardedAiTrophies: readonly TrophyRecord[] = [],
+): { aiCoins: AiCoinsMap; aiDiamonds: AiDiamondsMap } {
+  const nextCoins = awardAiRaceCoins(aiCoinsMap, standings);
+  const nextDiamonds: AiDiamondsMap = { ...aiDiamondsMap };
+
+  for (const entry of standings) {
+    if (entry.isHuman) continue;
+    if (entry.rank === 1) {
+      nextDiamonds[entry.id] = getAiDiamonds(nextDiamonds, entry.id) + 1;
+    }
+  }
+
+  for (const trophy of awardedAiTrophies) {
+    if (!trophy.isAi) continue;
+    const bonus = getLombaTrophyReward(trophy.rank);
+    if (bonus.coins > 0) {
+      nextCoins[trophy.animalId] = getAiCoins(nextCoins, trophy.animalId) + bonus.coins;
+    }
+    if (bonus.diamonds > 0) {
+      nextDiamonds[trophy.animalId] =
+        getAiDiamonds(nextDiamonds, trophy.animalId) + bonus.diamonds;
+    }
+  }
+
+  return { aiCoins: nextCoins, aiDiamonds: nextDiamonds };
+}
+
+export type AiTrainingAction =
+  | 'upgrade'
+  | 'sell_bar'
+  | 'buy_diamonds'
+  | 'diamond_to_coins'
+  | 'buy_doping'
+  | 'earn'
+  | 'none';
+
 export interface AiTrainingStepResult {
   changed: boolean;
-  action: 'upgrade' | 'earn' | 'none';
+  action: AiTrainingAction;
   animalId: AnimalId | null;
   stat: TrainingStat | null;
   newBars: number;
   evolvedTo: EvolutionTier | null;
   costOrGain: number;
+  dopingDuration: DopingDuration | null;
+  detailLabel: string;
   aiTraining: TrainingMap;
   aiCoins: AiCoinsMap;
+  aiDiamonds: AiDiamondsMap;
+  aiDoping: AiDopingMap;
 }
 
 const ARCHETYPE_STAT_ORDER: Record<AnimalSpec['archetype'], readonly TrainingStat[]> = {
-  front_runner: ['speed', 'burst', 'stamina'],
+  front_runner: ['speed', 'stamina', 'burst'],
   stalker: ['speed', 'stamina', 'burst'],
   closer: ['stamina', 'speed', 'burst'],
-  wildcard: ['burst', 'speed', 'stamina'],
+  wildcard: ['speed', 'burst', 'stamina'],
 };
 
+const MIN_DOPING_DIAMOND_COST = DOPING_CATALOG[0].diamondCost; // 3 diamonds (1d)
+
+function pickBestAffordableDoping(diamonds: number): DopingOffer | null {
+  for (let i = DOPING_CATALOG.length - 1; i >= 0; i--) {
+    if (diamonds >= DOPING_CATALOG[i].diamondCost) {
+      return DOPING_CATALOG[i];
+    }
+  }
+  return null;
+}
+
 /**
- * Autonomous AI training step: picks one of the 7 AI animals (never touching human Player 1)
- * and upgrades one of its bars using its own AI coins (automatically evolving to Elite/Master when all 3 stats max),
- * or runs a sparring earn cycle if short on coins.
+ * HARD-level autonomous AI economy & strategy step:
+ * Actively looks for ways to defeat the Human player by:
+ * 1) Evolving immediately when 1 upgrade away from Elite/Master
+ * 2) Buying Doping with Diamonds when affordable
+ * 3) Spending Diamonds to buy Coins (1 Diamond = 500 Koin) to afford crucial stat/evolution upgrades
+ * 4) Selling bars (Burst -> +1 Diamond, Stamina -> +250 Koin, Speed -> +100 Koin) to raise cash/diamonds for Doping or key Speed upgrades
+ * 5) Converting Coins -> Diamonds (500 Koin -> 1 Diamond) to stock up on Doping
+ * 6) Upgrading Speed/Stamina/Burst aggressively to match or surpass Human Player 1
+ * 7) Running Hard sparring drills (+650 Koin AI) when short on funds
  */
 export function stepAutonomousAiTraining(
   aiTraining: TrainingMap,
@@ -538,38 +660,367 @@ export function stepAutonomousAiTraining(
   playerId: AnimalId,
   humanTraining: TrainingMap,
   rng: () => number = Math.random,
+  aiDiamonds: AiDiamondsMap = {},
+  aiDoping: AiDopingMap = {},
+  humanHasDoping = false,
 ): AiTrainingStepResult {
   const aiSpecs = ANIMALS.filter((a) => a.id !== playerId);
-  if (aiSpecs.length === 0) {
-    return {
-      changed: false,
-      action: 'none',
-      animalId: null,
-      stat: null,
-      newBars: BASE_STAT_BARS,
-      evolvedTo: null,
-      costOrGain: 0,
-      aiTraining,
-      aiCoins,
-    };
-  }
+  const noop = (): AiTrainingStepResult => ({
+    changed: false,
+    action: 'none',
+    animalId: null,
+    stat: null,
+    newBars: BASE_STAT_BARS,
+    evolvedTo: null,
+    costOrGain: 0,
+    dopingDuration: null,
+    detailLabel: '',
+    aiTraining,
+    aiCoins,
+    aiDiamonds,
+    aiDoping,
+  });
 
-  // Keep AI progression competitive with human across Normal -> Elite -> Master
+  if (aiSpecs.length === 0) return noop();
+
   const humanStats = getAnimalTraining(humanTraining, playerId);
   const humanEvo = getEvolutionTier(humanStats);
+  const humanTotalSpeed = humanEvo * TOTAL_STAT_BARS + humanStats.speed;
+  const humanTotalScore =
+    humanEvo * (TOTAL_STAT_BARS * 3) +
+    humanStats.speed +
+    humanStats.stamina +
+    humanStats.burst;
   const humanPeakScore =
-    humanEvo * TOTAL_STAT_BARS + Math.max(humanStats.speed, humanStats.stamina, humanStats.burst);
+    humanEvo * TOTAL_STAT_BARS +
+    Math.max(humanStats.speed, humanStats.stamina, humanStats.burst);
+  // HARD AI pushes aggressively past the human (up to +4 bars ahead, all the way to Master 27/27)
   const maxTargetScore = Math.min(
     MAX_EVOLUTION_TIER * TOTAL_STAT_BARS + MAX_TRAINING_LEVEL,
-    Math.max(2, humanPeakScore + 2),
+    Math.max(4, humanPeakScore + 4),
   );
 
+  // --- PRIORITY 0: Immediate Evolution Trigger (1 upgrade away from Elite / Master) ---
+  for (const spec of aiSpecs) {
+    const tr = getAnimalTraining(aiTraining, spec.id);
+    const aiEvo = getEvolutionTier(tr);
+    if (aiEvo >= MAX_EVOLUTION_TIER) continue;
+    const coins = getAiCoins(aiCoins, spec.id);
+    const stats: TrainingStat[] = ['speed', 'stamina', 'burst'];
+    const maxedCount = stats.filter((s) => tr[s] >= MAX_TRAINING_LEVEL).length;
+    if (maxedCount === 2) {
+      const lastStat = stats.find((s) => tr[s] === MAX_TRAINING_LEVEL - 1);
+      if (lastStat) {
+        const cost = getTrainingCost(tr[lastStat]);
+        if (cost !== null && coins >= cost) {
+          const outcome = applyTrainingUpgrade(coins, aiTraining, spec.id, lastStat);
+          if (outcome.ok) {
+            const nextAiCoins: AiCoinsMap = { ...aiCoins, [spec.id]: outcome.coins };
+            const updatedLevel = getAnimalTraining(outcome.training, spec.id)[lastStat];
+            const evoLabel = outcome.evolvedTo
+              ? `✨ ${spec.name} (AI HARD) BEREVOLUSI ke ${EVOLUTION_META[outcome.evolvedTo].name}!`
+              : `${spec.name} (AI HARD) naik bar!`;
+            return {
+              changed: true,
+              action: 'upgrade',
+              animalId: spec.id,
+              stat: lastStat,
+              newBars: BASE_STAT_BARS + updatedLevel,
+              evolvedTo: outcome.evolvedTo,
+              costOrGain: outcome.cost,
+              dopingDuration: null,
+              detailLabel: evoLabel,
+              aiTraining: outcome.training,
+              aiCoins: nextAiCoins,
+              aiDiamonds,
+              aiDoping,
+            };
+          }
+        }
+      }
+    }
+  }
+
+  // --- PRIORITY 1: Buy Doping with Diamonds when affordable ---
+  const dopingBuyers: Array<{ spec: AnimalSpec; offer: DopingOffer; ownedCount: number }> = [];
+  for (const spec of aiSpecs) {
+    const diamonds = getAiDiamonds(aiDiamonds, spec.id);
+    if (diamonds < MIN_DOPING_DIAMOND_COST) continue;
+    const inv = getAiDopingInventory(aiDoping, spec.id);
+    const ownedCount = countTotalDoping(inv);
+    if (ownedCount >= 3) continue;
+    const offer = pickBestAffordableDoping(diamonds);
+    if (offer) {
+      dopingBuyers.push({ spec, offer, ownedCount });
+    }
+  }
+
+  if (dopingBuyers.length > 0) {
+    dopingBuyers.sort((a, b) => a.ownedCount - b.ownedCount || b.offer.duration - a.offer.duration);
+    const chosen = dopingBuyers[0];
+    const curDiamonds = getAiDiamonds(aiDiamonds, chosen.spec.id);
+    const curInv = getAiDopingInventory(aiDoping, chosen.spec.id);
+    const bought = buyDopingWithDiamonds(curDiamonds, curInv, chosen.offer.duration);
+    if (bought.ok) {
+      return {
+        changed: true,
+        action: 'buy_doping',
+        animalId: chosen.spec.id,
+        stat: null,
+        newBars: BASE_STAT_BARS,
+        evolvedTo: null,
+        costOrGain: bought.cost,
+        dopingDuration: chosen.offer.duration,
+        detailLabel: `⚡ ${chosen.spec.name} (AI HARD) beli ${chosen.offer.label} (${bought.cost} 💎) untuk mengalahkan Manusia!`,
+        aiTraining,
+        aiCoins,
+        aiDiamonds: { ...aiDiamonds, [chosen.spec.id]: bought.diamonds },
+        aiDoping: { ...aiDoping, [chosen.spec.id]: bought.inventory },
+      };
+    }
+  }
+
+  // --- PRIORITY 2: Spend Diamonds to Buy Coins (1 Diamond = 500 Koin) for a crucial upgrade ---
+  for (const spec of aiSpecs) {
+    const diamonds = getAiDiamonds(aiDiamonds, spec.id);
+    if (diamonds <= 0) continue;
+    const tr = getAnimalTraining(aiTraining, spec.id);
+    const aiEvo = getEvolutionTier(tr);
+    const coins = getAiCoins(aiCoins, spec.id);
+    const ownedDoping = countTotalDoping(getAiDopingInventory(aiDoping, spec.id));
+    // Prefer buying coins when AI already has doping OR doesn't have enough diamonds for doping yet & needs speed/stamina/evolution
+    const shouldConvertForStats = ownedDoping > 0 || diamonds < MIN_DOPING_DIAMOND_COST;
+    if (!shouldConvertForStats) continue;
+
+    const priorityStats: TrainingStat[] =
+      ownedDoping > 0 ? ['speed', 'stamina', 'burst'] : ['speed', 'stamina'];
+    for (const stat of priorityStats) {
+      const lvl = tr[stat];
+      const statScore = aiEvo * TOTAL_STAT_BARS + lvl;
+      if (lvl >= MAX_TRAINING_LEVEL || statScore >= maxTargetScore) continue;
+      const cost = getTrainingCost(lvl);
+      if (cost === null || coins >= cost) continue;
+      const deficit = cost - coins;
+      const neededDiamonds = Math.ceil(deficit / COINS_PER_DIAMOND);
+      if (neededDiamonds >= 1 && neededDiamonds <= diamonds) {
+        const res = exchangeDiamondsForCoins(coins, diamonds, neededDiamonds);
+        if (res.ok) {
+          return {
+            changed: true,
+            action: 'diamond_to_coins',
+            animalId: spec.id,
+            stat,
+            newBars: BASE_STAT_BARS + lvl,
+            evolvedTo: null,
+            costOrGain: res.gainedCoins,
+            dopingDuration: null,
+            detailLabel: `💎 ${spec.name} (AI HARD) belanjakan ${res.spentDiamonds} 💎 → +${res.gainedCoins} Koin demi kejar bar!`,
+            aiTraining,
+            aiCoins: { ...aiCoins, [spec.id]: res.coins },
+            aiDiamonds: { ...aiDiamonds, [spec.id]: res.diamonds },
+            aiDoping,
+          };
+        }
+      }
+    }
+  }
+
+  // --- PRIORITY 3: Strategically Sell Bars to Raise Coins or Diamonds for Doping / Counter-Upgrades ---
+  const sellCandidates: Array<{
+    spec: AnimalSpec;
+    stat: TrainingStat;
+    reason: 'doping_diamond' | 'doping_coin' | 'speed_fund';
+    urgency: number;
+  }> = [];
+
+  for (const spec of aiSpecs) {
+    const tr = getAnimalTraining(aiTraining, spec.id);
+    const aiEvo = getEvolutionTier(tr);
+    // Do not cannibalize stats right when close to evolving!
+    const nearEvolution =
+      aiEvo < MAX_EVOLUTION_TIER && tr.speed >= 6 && tr.stamina >= 6 && tr.burst >= 6;
+    if (nearEvolution) continue;
+
+    const coins = getAiCoins(aiCoins, spec.id);
+    const diamonds = getAiDiamonds(aiDiamonds, spec.id);
+    const ownedDoping = countTotalDoping(getAiDopingInventory(aiDoping, spec.id));
+    const aiTotalScore = aiEvo * (TOTAL_STAT_BARS * 3) + tr.speed + tr.stamina + tr.burst;
+    const aiTotalSpeed = aiEvo * TOTAL_STAT_BARS + tr.speed;
+    const trailingHuman = aiTotalScore <= humanTotalScore || humanHasDoping;
+
+    // 3A: Sell Burst bar (+1 Diamond) to reach Doping faster
+    if (
+      ownedDoping === 0 &&
+      tr.burst >= 1 &&
+      (diamonds >= MIN_DOPING_DIAMOND_COST - 1 || (trailingHuman && tr.burst >= 2))
+    ) {
+      sellCandidates.push({
+        spec,
+        stat: 'burst',
+        reason: 'doping_diamond',
+        urgency: diamonds >= MIN_DOPING_DIAMOND_COST - 1 ? 100 : 75,
+      });
+    }
+
+    // 3B: Sell Stamina (+250 Koin) or Speed (+100 Koin) bar to hit 500 Koin -> Diamond -> Doping
+    if (ownedDoping === 0 && diamonds >= 1 && coins < COINS_PER_DIAMOND) {
+      if (tr.stamina >= 2 && coins + STAMINA_BAR_COIN_VALUE >= COINS_PER_DIAMOND) {
+        sellCandidates.push({
+          spec,
+          stat: 'stamina',
+          reason: 'doping_coin',
+          urgency: 85,
+        });
+      } else if (tr.speed >= 3 && coins + SPEED_BAR_COIN_VALUE >= COINS_PER_DIAMOND) {
+        sellCandidates.push({
+          spec,
+          stat: 'speed',
+          reason: 'doping_coin',
+          urgency: 70,
+        });
+      }
+    }
+
+    // 3C: Sell spare Stamina bar (+250 Koin) when trailing Human Speed and 250 Koin unlocks Speed upgrade!
+    if (aiTotalSpeed < humanTotalSpeed && tr.stamina >= 3 && tr.speed < MAX_TRAINING_LEVEL) {
+      const speedCost = getTrainingCost(tr.speed);
+      if (speedCost !== null && coins < speedCost && coins + STAMINA_BAR_COIN_VALUE >= speedCost) {
+        sellCandidates.push({
+          spec,
+          stat: 'stamina',
+          reason: 'speed_fund',
+          urgency: 80,
+        });
+      }
+    }
+  }
+
+  if (sellCandidates.length > 0) {
+    sellCandidates.sort((a, b) => b.urgency - a.urgency);
+    const pick = sellCandidates[0];
+    const curCoins = getAiCoins(aiCoins, pick.spec.id);
+    const curDiamonds = getAiDiamonds(aiDiamonds, pick.spec.id);
+
+    if (pick.stat === 'burst') {
+      const res = exchangeBurstBarForDiamonds(curDiamonds, aiTraining, pick.spec.id);
+      if (res.ok) {
+        const updatedLvl = getAnimalTraining(res.training, pick.spec.id).burst;
+        return {
+          changed: true,
+          action: 'sell_bar',
+          animalId: pick.spec.id,
+          stat: 'burst',
+          newBars: BASE_STAT_BARS + updatedLvl,
+          evolvedTo: null,
+          costOrGain: res.gained,
+          dopingDuration: null,
+          detailLabel: `🔥 ${pick.spec.name} (AI HARD) jual 1 bar Daya Ledak → +${res.gained} 💎 untuk Doping!`,
+          aiTraining: res.training,
+          aiCoins,
+          aiDiamonds: { ...aiDiamonds, [pick.spec.id]: res.diamonds },
+          aiDoping,
+        };
+      }
+    } else if (pick.stat === 'stamina') {
+      const res = exchangeStaminaBarForCoins(curCoins, aiTraining, pick.spec.id);
+      if (res.ok) {
+        const updatedLvl = getAnimalTraining(res.training, pick.spec.id).stamina;
+        const purpose =
+          pick.reason === 'speed_fund' ? 'dana upgrade Kecepatan' : 'dana Doping';
+        return {
+          changed: true,
+          action: 'sell_bar',
+          animalId: pick.spec.id,
+          stat: 'stamina',
+          newBars: BASE_STAT_BARS + updatedLvl,
+          evolvedTo: null,
+          costOrGain: res.gained,
+          dopingDuration: null,
+          detailLabel: `💰 ${pick.spec.name} (AI HARD) jual 1 bar Stamina → +${res.gained} Koin (${purpose})!`,
+          aiTraining: res.training,
+          aiCoins: { ...aiCoins, [pick.spec.id]: res.coins },
+          aiDiamonds,
+          aiDoping,
+        };
+      }
+    } else {
+      const res = exchangeSpeedBarForCoins(curCoins, aiTraining, pick.spec.id);
+      if (res.ok) {
+        const updatedLvl = getAnimalTraining(res.training, pick.spec.id).speed;
+        return {
+          changed: true,
+          action: 'sell_bar',
+          animalId: pick.spec.id,
+          stat: 'speed',
+          newBars: BASE_STAT_BARS + updatedLvl,
+          evolvedTo: null,
+          costOrGain: res.gained,
+          dopingDuration: null,
+          detailLabel: `💰 ${pick.spec.name} (AI HARD) jual 1 bar Kecepatan → +${res.gained} Koin (dana Doping)!`,
+          aiTraining: res.training,
+          aiCoins: { ...aiCoins, [pick.spec.id]: res.coins },
+          aiDiamonds,
+          aiDoping,
+        };
+      }
+    }
+  }
+
+  // --- PRIORITY 4: Convert Coins -> Diamond (500 Koin -> 1 Diamond) to Stock Doping ---
+  const diamondSeekers: Array<{ spec: AnimalSpec; diamonds: number; totalScore: number }> = [];
+  for (const spec of aiSpecs) {
+    const tr = getAnimalTraining(aiTraining, spec.id);
+    const aiEvo = getEvolutionTier(tr);
+    const coins = getAiCoins(aiCoins, spec.id);
+    const diamonds = getAiDiamonds(aiDiamonds, spec.id);
+    const ownedDoping = countTotalDoping(getAiDopingInventory(aiDoping, spec.id));
+    if (coins < COINS_PER_DIAMOND || ownedDoping >= 2) continue;
+
+    const totalScore = aiEvo * (TOTAL_STAT_BARS * 3) + tr.speed + tr.stamina + tr.burst;
+    const readyForDopingPush =
+      (ownedDoping === 0 && diamonds >= 1) ||
+      (ownedDoping === 0 && (tr.speed >= 2 && tr.stamina >= 2)) ||
+      (ownedDoping === 0 && humanHasDoping && totalScore >= 3) ||
+      aiEvo >= 1;
+
+    if (readyForDopingPush) {
+      diamondSeekers.push({ spec, diamonds, totalScore });
+    }
+  }
+
+  if (diamondSeekers.length > 0 && rng() < 0.65) {
+    diamondSeekers.sort((a, b) => b.diamonds - a.diamonds || b.totalScore - a.totalScore);
+    const chosen = diamondSeekers[0];
+    const curCoins = getAiCoins(aiCoins, chosen.spec.id);
+    const curDiamonds = getAiDiamonds(aiDiamonds, chosen.spec.id);
+    const res = exchangeCoinsForDiamonds(curCoins, curDiamonds, 1);
+    if (res.ok) {
+      return {
+        changed: true,
+        action: 'buy_diamonds',
+        animalId: chosen.spec.id,
+        stat: null,
+        newBars: BASE_STAT_BARS,
+        evolvedTo: null,
+        costOrGain: res.spentCoins,
+        dopingDuration: null,
+        detailLabel: `💎 ${chosen.spec.name} (AI HARD) tukar ${res.spentCoins} Koin → +1 💎 demi beli Doping!`,
+        aiTraining,
+        aiCoins: { ...aiCoins, [chosen.spec.id]: res.coins },
+        aiDiamonds: { ...aiDiamonds, [chosen.spec.id]: res.diamonds },
+        aiDoping,
+      };
+    }
+  }
+
+  // --- PRIORITY 5: Aggressive Counter-Human Bar Upgrades ---
   type Candidate = {
     spec: AnimalSpec;
     stat: TrainingStat;
     cost: number;
     totalScore: number;
     statLevel: number;
+    priorityBoost: number;
   };
 
   const affordable: Candidate[] = [];
@@ -590,7 +1041,15 @@ export function stepAutonomousAiTraining(
       hasRoom = true;
       const cost = getTrainingCost(level);
       if (cost !== null && coins >= cost) {
-        affordable.push({ spec, stat, cost, totalScore, statLevel: level });
+        // Prioritize catching up on Speed (to outrun human) & Stamina (anti-loyo)
+        let priorityBoost = 0;
+        if (stat === 'speed' && aiEvo * TOTAL_STAT_BARS + tr.speed <= humanTotalSpeed) {
+          priorityBoost += 3;
+        }
+        if (stat === 'stamina' && aiEvo === 0 && tr.stamina < 4) {
+          priorityBoost += 2;
+        }
+        affordable.push({ spec, stat, cost, totalScore, statLevel: level, priorityBoost });
       }
     }
 
@@ -600,8 +1059,12 @@ export function stepAutonomousAiTraining(
   }
 
   if (affordable.length > 0) {
-    // Prefer AI animals with lower total progress so all 7 AIs visibly grow together
-    affordable.sort((a, b) => a.totalScore - b.totalScore || a.statLevel - b.statLevel);
+    affordable.sort(
+      (a, b) =>
+        b.priorityBoost - a.priorityBoost ||
+        a.totalScore - b.totalScore ||
+        a.statLevel - b.statLevel,
+    );
     const poolSize = Math.min(affordable.length, 4);
     const pickIdx = Math.min(poolSize - 1, Math.floor(rng() * poolSize));
     const chosen = affordable[pickIdx];
@@ -613,6 +1076,15 @@ export function stepAutonomousAiTraining(
         [chosen.spec.id]: outcome.coins,
       };
       const updatedLevel = getAnimalTraining(outcome.training, chosen.spec.id)[chosen.stat];
+      const statName =
+        chosen.stat === 'speed'
+          ? 'Kecepatan'
+          : chosen.stat === 'stamina'
+            ? 'Stamina'
+            : 'Daya Ledak';
+      const detailLabel = outcome.evolvedTo
+        ? `✨ ${chosen.spec.name} (AI HARD) BEREVOLUSI ke ${EVOLUTION_META[outcome.evolvedTo].name}!`
+        : `${chosen.spec.name} (AI HARD) melatih ${statName} → ${BASE_STAT_BARS + updatedLevel}/${TOTAL_STAT_BARS} bar!`;
       return {
         changed: true,
         action: 'upgrade',
@@ -621,22 +1093,31 @@ export function stepAutonomousAiTraining(
         newBars: BASE_STAT_BARS + updatedLevel,
         evolvedTo: outcome.evolvedTo,
         costOrGain: outcome.cost,
+        dopingDuration: null,
+        detailLabel,
         aiTraining: outcome.training,
         aiCoins: nextAiCoins,
+        aiDiamonds,
+        aiDoping,
       };
     }
   }
 
-  // If no AI can currently afford an upgrade within cap, one AI runs a sparring drill to earn +500 AI coins
+  // --- PRIORITY 6: Hard Sparring Drill to Earn Coins (+ occasional Diamond bounty) ---
   if (needsCoins.length > 0) {
     needsCoins.sort((a, b) => a.totalScore - b.totalScore);
     const poolSize = Math.min(needsCoins.length, 3);
     const chosen = needsCoins[Math.min(poolSize - 1, Math.floor(rng() * poolSize))];
-    const gain = 500;
+    const gain = 650;
     const nextAiCoins: AiCoinsMap = {
       ...aiCoins,
       [chosen.spec.id]: getAiCoins(aiCoins, chosen.spec.id) + gain,
     };
+    const bonusDiamond = rng() < 0.3 ? 1 : 0;
+    const nextAiDiamonds: AiDiamondsMap =
+      bonusDiamond > 0
+        ? { ...aiDiamonds, [chosen.spec.id]: getAiDiamonds(aiDiamonds, chosen.spec.id) + 1 }
+        : aiDiamonds;
     return {
       changed: true,
       action: 'earn',
@@ -645,21 +1126,69 @@ export function stepAutonomousAiTraining(
       newBars: BASE_STAT_BARS,
       evolvedTo: null,
       costOrGain: gain,
+      dopingDuration: null,
+      detailLabel:
+        bonusDiamond > 0
+          ? `${chosen.spec.name} (AI HARD) sparring keras +${gain} Koin & +1 💎!`
+          : `${chosen.spec.name} (AI HARD) sparring keras +${gain} Koin AI`,
       aiTraining,
       aiCoins: nextAiCoins,
+      aiDiamonds: nextAiDiamonds,
+      aiDoping,
     };
   }
 
+  return noop();
+}
+
+/**
+ * Runs multiple Hard AI strategic economy steps automatically after each race
+ * so the 7 AI rivals continuously train, sell bars, trade diamonds/coins, and prepare doping.
+ */
+export function runPostRaceAiStrategy(
+  aiTraining: TrainingMap,
+  aiCoins: AiCoinsMap,
+  aiDiamonds: AiDiamondsMap,
+  aiDoping: AiDopingMap,
+  playerId: AnimalId,
+  humanTraining: TrainingMap,
+  humanHasDoping: boolean,
+  steps = 3,
+  rng: () => number = Math.random,
+): {
+  aiTraining: TrainingMap;
+  aiCoins: AiCoinsMap;
+  aiDiamonds: AiDiamondsMap;
+  aiDoping: AiDopingMap;
+} {
+  let curTraining = aiTraining;
+  let curCoins = aiCoins;
+  let curDiamonds = aiDiamonds;
+  let curDoping = aiDoping;
+
+  for (let i = 0; i < steps; i++) {
+    const res = stepAutonomousAiTraining(
+      curTraining,
+      curCoins,
+      playerId,
+      humanTraining,
+      rng,
+      curDiamonds,
+      curDoping,
+      humanHasDoping,
+    );
+    if (!res.changed) break;
+    curTraining = res.aiTraining;
+    curCoins = res.aiCoins;
+    curDiamonds = res.aiDiamonds;
+    curDoping = res.aiDoping;
+  }
+
   return {
-    changed: false,
-    action: 'none',
-    animalId: null,
-    stat: null,
-    newBars: BASE_STAT_BARS,
-    evolvedTo: null,
-    costOrGain: 0,
-    aiTraining,
-    aiCoins,
+    aiTraining: curTraining,
+    aiCoins: curCoins,
+    aiDiamonds: curDiamonds,
+    aiDoping: curDoping,
   };
 }
 
@@ -700,9 +1229,9 @@ export function createInitialRunners(
       finishOrder: null,
       finishTime: null,
       targetRestX: null,
-      aiDecisionTimer: 0.35 + rng() * 0.55,
+      aiDecisionTimer: 0.16 + rng() * 0.14,
       aiWantsSprint: false,
-      aiPaceBias: 0.98 + rng() * 0.04,
+      aiPaceBias: 1.0 + rng() * 0.04,
       happeningTriggered: false,
       hitFlashTimer: 0,
       training,
@@ -1121,94 +1650,171 @@ export function resetTrophiesAndLomba(progress: PersistedProgress): PersistedPro
   };
 }
 
+function pickTacticalAiDoping(
+  inventory: DopingInventory | undefined,
+  remainingMeters: number,
+  urgent: boolean,
+): DopingDuration | null {
+  if (!inventory) return null;
+  if (urgent || remainingMeters >= 650) {
+    // Prefer strongest doping (5d -> 1d) to blow past the human
+    return getFirstOwnedDoping(inventory);
+  }
+  // Short distance left: prefer 1d..3d so AI saves big doping for longer tracks if possible
+  for (const dur of DOPING_DURATIONS) {
+    if ((inventory[dur] ?? 0) > 0) return dur;
+  }
+  return null;
+}
+
 /**
- * Distinct AI decision policy per archetype (front_runner, stalker, closer, wildcard).
- * Returns whether AI wants to sprint, activate skill, or trigger a quirky happening.
+ * HARD-level tactical race AI decision policy per archetype.
+ * Actively hunts & defends against the Human player, avoids stamina exhaustion (loyo),
+ * times Skills cleanly without overlapping boosts, and fires owned Doping at decisive moments.
  */
 export function evaluateAiDecision(
   runner: RunnerState,
   leaderX: number,
   rng: () => number,
   trackScreens: number = TRACK_SCREENS,
-): { wantSprint: boolean; triggerSkill: boolean; triggerNap: boolean } {
+  humanRunner?: RunnerState,
+  aiDopingInventory?: DopingInventory,
+): {
+  wantSprint: boolean;
+  triggerSkill: boolean;
+  triggerNap: boolean;
+  triggerDoping: DopingDuration | null;
+} {
   const spec = ANIMAL_BY_ID[runner.id];
   const track = getTrackConfig(trackScreens);
+  const effective = getEffectiveAnimalStats(spec, runner.training, trackScreens);
   const progress = clamp((runner.x - START_LINE_X) / Math.max(1, track.raceDistance), 0, 1);
-  const staminaRatio = runner.stamina / runner.staminaMax;
+  const remainingMeters = Math.max(0, track.finishLineX - runner.x);
+  const staminaRatio = runner.stamina / Math.max(1, runner.staminaMax);
   const gapToLeader = leaderX - runner.x;
+  const gapToHuman = humanRunner ? humanRunner.x - runner.x : -9999;
+  const humanThreatening = humanRunner ? gapToHuman > -220 : false;
+  const humanBoosting =
+    humanRunner?.effect === 'doping_boost' || humanRunner?.effect === 'skill_boost';
+  const alreadyBoosted =
+    runner.effect === 'doping_boost' || runner.effect === 'skill_boost';
 
   let wantSprint = false;
   let triggerSkill = false;
   let triggerNap = false;
+  let triggerDoping: DopingDuration | null = null;
 
   if (runner.exhaustedTimer > 0 || runner.effect === 'power_nap') {
-    return { wantSprint: false, triggerSkill: false, triggerNap: false };
+    return {
+      wantSprint: false,
+      triggerSkill: false,
+      triggerNap: false,
+      triggerDoping: null,
+    };
   }
 
+  // Safe stamina floor: non-9/9 animals NEVER sprint into fatigue (< 38%) until the final finish push
+  const finalPush = progress >= 0.78 || remainingMeters <= 420;
+  const safeToSprint = effective.neverExhausts
+    ? true
+    : finalPush
+      ? staminaRatio > 0.12
+      : staminaRatio > 0.4;
+
+  // --- 1. Tactical Doping Deployment (never wasted while already boosted) ---
+  if (!alreadyBoosted && aiDopingInventory && countTotalDoping(aiDopingInventory) > 0) {
+    const finalStretchKill =
+      (progress >= 0.58 || remainingMeters <= 950) &&
+      (gapToLeader > 15 || humanThreatening);
+    const counterHumanBoost =
+      humanBoosting && progress >= 0.25 && gapToHuman > -160;
+    const chaseHumanHard =
+      progress >= 0.32 && gapToHuman > 130;
+    const antiLoyoRescue =
+      !effective.neverExhausts && staminaRatio < 0.26 && progress >= 0.4;
+
+    if (finalStretchKill || counterHumanBoost || chaseHumanHard || antiLoyoRescue) {
+      triggerDoping = pickTacticalAiDoping(
+        aiDopingInventory,
+        remainingMeters,
+        finalStretchKill || counterHumanBoost || chaseHumanHard,
+      );
+    }
+  }
+
+  // --- 2. Archetype Sprint & Counter-Human Pacing ---
   switch (spec.archetype) {
     case 'front_runner': {
-      // Pushes hard early (Screens 1-2) and defends in Screen 5
-      if (progress < 0.42 && staminaRatio > 0.34) {
-        wantSprint = rng() < 0.72;
-      } else if (progress > 0.76 && staminaRatio > 0.16) {
+      if (progress < 0.45 && safeToSprint) {
         wantSprint = true;
-      } else if (gapToLeader > 110 && staminaRatio > 0.4) {
-        wantSprint = rng() < 0.65;
-      }
-      if (runner.skillCharge >= 100 && (progress > 0.32 || gapToLeader > 120)) {
-        triggerSkill = rng() < 0.55;
+      } else if (finalPush && safeToSprint) {
+        wantSprint = true;
+      } else if ((gapToLeader > 45 || humanThreatening) && safeToSprint) {
+        wantSprint = true;
+      } else if (effective.neverExhausts) {
+        wantSprint = true;
       }
       break;
     }
     case 'stalker': {
-      // Stays near the front pack, surges cleanly in Screens 4-5
-      if (gapToLeader > 95 && staminaRatio > 0.35) {
-        wantSprint = rng() < 0.75;
-      } else if (progress > 0.68 && staminaRatio > 0.22) {
+      if ((gapToLeader > 40 || humanThreatening) && safeToSprint) {
         wantSprint = true;
-      } else if (staminaRatio > 0.78) {
-        wantSprint = rng() < 0.45;
-      }
-      if (runner.skillCharge >= 100 && progress > 0.52) {
-        triggerSkill = rng() < 0.65;
+      } else if (progress >= 0.55 && safeToSprint) {
+        wantSprint = true;
+      } else if (effective.neverExhausts && progress >= 0.2) {
+        wantSprint = true;
+      } else if (staminaRatio > 0.72 && safeToSprint) {
+        wantSprint = rng() < 0.65;
       }
       break;
     }
     case 'closer': {
-      // Conserves energy in Screens 1-3, then goes all-out in Screens 4-5
-      if (progress < 0.55) {
-        wantSprint = staminaRatio > 0.85 && gapToLeader > 190 && rng() < 0.4;
-      } else if (progress >= 0.58 && staminaRatio > 0.15) {
+      // Conserves early when comfortable, then launches devastating late surge
+      if (progress < 0.48) {
+        wantSprint =
+          safeToSprint &&
+          ((gapToHuman > 140 && staminaRatio > 0.65) ||
+            (gapToLeader > 190 && staminaRatio > 0.8));
+      } else if (progress >= 0.5 && safeToSprint) {
         wantSprint = true;
-      }
-      if (runner.skillCharge >= 100 && progress > 0.64) {
-        triggerSkill = rng() < 0.82;
       }
       break;
     }
     case 'wildcard': {
-      // Unpredictable bursts + occasional quirky power nap in mid-race (like Screenshot 4!)
+      // Tactical power nap ONLY when low on stamina to dodge a 2.0s loyo stop & wake into a boost!
       if (
+        !effective.neverExhausts &&
         !runner.happeningTriggered &&
-        progress > 0.24 &&
-        progress < 0.62 &&
-        staminaRatio < 0.62 &&
-        rng() < 0.14
+        progress > 0.22 &&
+        progress < 0.68 &&
+        staminaRatio < 0.3 &&
+        !triggerDoping
       ) {
         triggerNap = true;
-      } else if (staminaRatio > 0.45 && rng() < 0.55) {
+      } else if (safeToSprint && (humanThreatening || gapToLeader > 35 || progress > 0.55)) {
         wantSprint = true;
-      } else if (progress > 0.78 && staminaRatio > 0.14) {
+      } else if (safeToSprint && staminaRatio > 0.55 && rng() < 0.75) {
         wantSprint = true;
-      }
-      if (runner.skillCharge >= 100 && rng() < 0.6) {
-        triggerSkill = true;
       }
       break;
     }
   }
 
-  return { wantSprint, triggerSkill, triggerNap };
+  // --- 3. Smart Skill Firing (no wasted overlap with Doping; saves stamina or hunts Human) ---
+  if (!triggerDoping && !alreadyBoosted && !triggerNap && runner.skillCharge >= 100) {
+    const needsStaminaRescue = !effective.neverExhausts && staminaRatio < 0.4;
+    const isCloserWait =
+      spec.archetype === 'closer' && progress < 0.5 && !humanBoosting && gapToHuman < 160;
+    if (
+      needsStaminaRescue ||
+      humanBoosting ||
+      (!isCloserWait && (progress >= 0.52 || gapToLeader > 45 || humanThreatening))
+    ) {
+      triggerSkill = true;
+    }
+  }
+
+  return { wantSprint, triggerSkill, triggerNap, triggerDoping };
 }
 
 export function activateRunnerSkill(runner: RunnerState): boolean {
@@ -1296,10 +1902,10 @@ export function stepRunnerPhysics(
     return { crossedFinish: false, wokeFromNap: false, becameExhausted: false };
   }
 
-  // Charge signature skill steadily during active race
+  // Charge signature skill steadily during active race (Hard AI charges at full fair speed)
   const effective = getEffectiveAnimalStats(spec, runner.training, trackScreens);
   if (runner.effect !== 'skill_boost') {
-    const chargeRate = (runner.isHuman ? 9.5 : 8.2) + effective.skillChargeBonus;
+    const chargeRate = 9.5 + effective.skillChargeBonus;
     runner.skillCharge = Math.min(100, runner.skillCharge + chargeRate * dt);
   }
 

@@ -41,7 +41,7 @@ import {
   activateRunnerDoping,
   activateRunnerSkill,
   applyTrainingUpgrade,
-  awardAiRaceCoins,
+  awardAiRaceRewards,
   buyDopingWithDiamonds,
   calculateCoinReward,
   computeRankings,
@@ -54,9 +54,11 @@ import {
   exchangeCoinsForDiamonds,
   exchangeSpeedBarForCoins,
   exchangeStaminaBarForCoins,
+  getAiDopingInventory,
   getLombaRunNumber,
   isClosePhotoFinish,
   recordLombaRunResult,
+  runPostRaceAiStrategy,
   stepAutonomousAiTraining,
   stepRunnerPhysics,
   triggerPowerNap,
@@ -479,12 +481,18 @@ export default function App() {
       current.aiCoins,
       current.selectedAnimalId,
       current.training,
+      Math.random,
+      current.aiDiamonds,
+      current.aiDoping,
+      Boolean(current.equippedDoping),
     );
     if (result.changed) {
       const updated: PersistedProgress = {
         ...current,
         aiTraining: result.aiTraining,
         aiCoins: result.aiCoins,
+        aiDiamonds: result.aiDiamonds,
+        aiDoping: result.aiDoping,
       };
       progressRef.current = updated;
       setProgress(updated);
@@ -957,7 +965,6 @@ export default function App() {
       const coinsEarned = calculateCoinReward(playerEntry.rank);
       const currentProg = progressRef.current;
 
-      const updatedAiCoins = awardAiRaceCoins(currentProg.aiCoins, standings);
       const lombaOutcome = sim.isLomba
         ? recordLombaRunResult(
             currentProg.lombaRuns,
@@ -966,6 +973,22 @@ export default function App() {
             sim.playerId,
           )
         : null;
+      const aiRewards = awardAiRaceRewards(
+        currentProg.aiCoins,
+        currentProg.aiDiamonds,
+        standings,
+        lombaOutcome?.awardedAiTrophies ?? [],
+      );
+      const aiPostRace = runPostRaceAiStrategy(
+        currentProg.aiTraining,
+        aiRewards.aiCoins,
+        aiRewards.aiDiamonds,
+        currentProg.aiDoping,
+        sim.playerId,
+        currentProg.training,
+        Boolean(currentProg.equippedDoping),
+        3,
+      );
       const lombaBonusCoins = lombaOutcome?.lombaBonusCoins ?? 0;
       const lombaBonusDiamonds = lombaOutcome?.lombaBonusDiamonds ?? 0;
       const newCoins = currentProg.coins + coinsEarned + lombaBonusCoins;
@@ -980,7 +1003,10 @@ export default function App() {
         bestCoins: newBest,
         wins: newWins,
         raceNumber: lombaOutcome ? lombaOutcome.nextRunNumber : 1,
-        aiCoins: updatedAiCoins,
+        aiTraining: aiPostRace.aiTraining,
+        aiCoins: aiPostRace.aiCoins,
+        aiDiamonds: aiPostRace.aiDiamonds,
+        aiDoping: aiPostRace.aiDoping,
         lombaRuns: lombaOutcome ? lombaOutcome.lombaRuns : currentProg.lombaRuns,
         trophies: lombaOutcome ? lombaOutcome.trophies : currentProg.trophies,
       };
@@ -1174,15 +1200,51 @@ export default function App() {
               } else if (!r.finished) {
                 r.aiDecisionTimer -= simDt;
                 if (r.aiDecisionTimer <= 0) {
-                  r.aiDecisionTimer = 0.32 + Math.random() * 0.38;
+                  r.aiDecisionTimer = 0.16 + Math.random() * 0.14;
+                  const humanRunner = sim.runners.find((rn) => rn.isHuman);
+                  const curAiInv = getAiDopingInventory(progressRef.current.aiDoping, r.id);
                   const decision = evaluateAiDecision(
                     r,
                     leaderX,
                     Math.random,
                     sim.trackScreens,
+                    humanRunner,
+                    curAiInv,
                   );
                   r.aiWantsSprint = decision.wantSprint;
-                  if (decision.triggerNap) {
+                  if (decision.triggerDoping && activateRunnerDoping(r, decision.triggerDoping)) {
+                    const consumed = consumeDopingItem(curAiInv, decision.triggerDoping);
+                    if (consumed.ok) {
+                      const curProg = progressRef.current;
+                      const nextProg: PersistedProgress = {
+                        ...curProg,
+                        aiDoping: {
+                          ...curProg.aiDoping,
+                          [r.id]: consumed.inventory,
+                        },
+                      };
+                      progressRef.current = nextProg;
+                      setProgress(nextProg);
+                      saveProgress(nextProg);
+                    }
+                    sim.shakeTrauma = Math.max(sim.shakeTrauma, 0.45);
+                    audioEngine.playDopingPowerup();
+                    sim.broadcast = getDopingMessage(r.id, sim.playerId, decision.triggerDoping);
+                    sim.leadAnnounceCooldown = 2.4;
+                    forceHudSync = true;
+                    for (let p = 0; p < 18; p++) {
+                      pool.spawn(
+                        'sparkle',
+                        r.x - 10 + (Math.random() - 0.5) * 36,
+                        r.lane - 0.5 + (Math.random() - 0.5) * 0.6,
+                        -55 - Math.random() * 85,
+                        (Math.random() - 0.5) * 1.5,
+                        0.6 + Math.random() * 0.3,
+                        5 + Math.random() * 3.5,
+                        p % 2 === 0 ? '#38BDF8' : '#F43F5E',
+                      );
+                    }
+                  } else if (decision.triggerNap) {
                     triggerPowerNap(r);
                     audioEngine.playHappening();
                     sim.broadcast = getPowerNapMessage(r.id, sim.playerId);
@@ -1582,6 +1644,8 @@ export default function App() {
           training={progress.training}
           aiTraining={progress.aiTraining}
           aiCoins={progress.aiCoins}
+          aiDiamonds={progress.aiDiamonds}
+          aiDoping={progress.aiDoping}
           equippedDoping={progress.equippedDoping}
           onTrain={handleTrainStat}
           onStepAiTraining={handleStepAiTraining}

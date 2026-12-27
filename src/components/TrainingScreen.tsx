@@ -13,19 +13,26 @@ import {
 } from 'lucide-react';
 import { ANIMAL_BY_ID, ANIMALS } from '../game/animals';
 import {
+  type AiTrainingAction,
   type AiTrainingStepResult,
   BASE_STAT_BARS,
+  countTotalDoping,
   EVOLUTION_META,
   getAiCoins,
+  getAiDiamonds,
+  getAiDopingInventory,
   getAnimalTraining,
   getEffectiveAnimalStats,
   getEvolutionTier,
+  getFirstOwnedDoping,
   getStatBarSlotStyle,
   getTrainingCost,
   TOTAL_STAT_BARS,
 } from '../game/rules';
 import type {
   AiCoinsMap,
+  AiDiamondsMap,
+  AiDopingMap,
   AnimalId,
   DopingDuration,
   EvolutionTier,
@@ -41,6 +48,8 @@ interface TrainingScreenProps {
   training: TrainingMap;
   aiTraining: TrainingMap;
   aiCoins: AiCoinsMap;
+  aiDiamonds: AiDiamondsMap;
+  aiDoping: AiDopingMap;
   equippedDoping: DopingDuration | null;
   onTrain: (
     animalId: AnimalId,
@@ -81,6 +90,8 @@ export function TrainingScreen({
   training,
   aiTraining,
   aiCoins,
+  aiDiamonds,
+  aiDoping,
   equippedDoping,
   onTrain,
   onStepAiTraining,
@@ -105,7 +116,7 @@ export function TrainingScreen({
     animalId: AnimalId | null;
     stat: TrainingStat | null;
     newBars: number;
-    action: 'upgrade' | 'earn' | 'none';
+    action: AiTrainingAction;
     label: string;
     tick: number;
   } | null>(null);
@@ -114,7 +125,7 @@ export function TrainingScreen({
   const onStepAiRef = useRef(onStepAiTraining);
   onStepAiRef.current = onStepAiTraining;
 
-  // Live autonomous AI training ticks while viewing the right-side AI Training panel
+  // Live autonomous HARD AI training & market strategy ticks while viewing the AI panel
   useEffect(() => {
     if (activePanel !== 'ai') return;
 
@@ -124,28 +135,18 @@ export function TrainingScreen({
       const res = onStepAiRef.current();
       if (!res.changed || !res.animalId) return;
       const aiSpec = ANIMAL_BY_ID[res.animalId];
-      if (res.action === 'upgrade' && res.stat) {
-        const aiLabel = res.evolvedTo
-          ? `✨ ${aiSpec.name} (AI) BEREVOLUSI ke ${EVOLUTION_META[res.evolvedTo].name}!`
-          : `${aiSpec.name} (AI) melatih ${STAT_META[res.stat].label} → ${res.newBars}/${TOTAL_STAT_BARS} bar!`;
-        setLastAiActivity({
-          animalId: res.animalId,
-          stat: res.stat,
-          newBars: res.newBars,
-          action: 'upgrade',
-          label: aiLabel,
-          tick: Date.now(),
-        });
-      } else if (res.action === 'earn') {
-        setLastAiActivity({
-          animalId: res.animalId,
-          stat: null,
-          newBars: BASE_STAT_BARS,
-          action: 'earn',
-          label: `${aiSpec.name} (AI) latihan mandiri +${res.costOrGain} Koin AI`,
-          tick: Date.now(),
-        });
-      }
+      const fallbackLabel =
+        res.action === 'upgrade' && res.stat
+          ? `${aiSpec.name} (AI HARD) melatih ${STAT_META[res.stat].label} → ${res.newBars}/${TOTAL_STAT_BARS} bar!`
+          : `${aiSpec.name} (AI HARD) strategi otomatis +${res.costOrGain}`;
+      setLastAiActivity({
+        animalId: res.animalId,
+        stat: res.stat,
+        newBars: res.newBars,
+        action: res.action,
+        label: res.detailLabel || fallbackLabel,
+        tick: Date.now(),
+      });
     };
 
     // Trigger first autonomous move promptly so bar movement is immediately visible
@@ -274,7 +275,7 @@ export function TrainingScreen({
               activePanel === 'ai' ? 'text-[#38BDF8]' : 'text-[#FACC15]'
             }`}
           >
-            {activePanel === 'ai' ? '7 Hewan AI · Otomatis' : animal.name}
+            {activePanel === 'ai' ? '7 Hewan AI · HARD' : animal.name}
           </span>
         </div>
 
@@ -562,21 +563,24 @@ export function TrainingScreen({
                 <Bot className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="font-display text-xs sm:text-sm font-black text-white truncate">
                     PELATIHAN HEWAN AI
                   </span>
-                  <span className="px-1.5 py-0.5 rounded bg-[#22C55E] text-[#18151E] text-[9px] font-black leading-none shrink-0">
-                    AUTO AI
+                  <span
+                    data-testid="ai-hard-badge"
+                    className="px-1.5 py-0.5 rounded bg-[#EF4444] text-[#FEF08A] text-[9px] font-black leading-none shrink-0 border border-[#18151E]"
+                  >
+                    AI HARD
                   </span>
                 </div>
                 <p
                   data-testid="ai-training-live-status"
-                  className="text-[11px] font-bold text-[#7DD3FC] truncate"
+                  className="text-[11px] font-bold text-[#7DD3FC] leading-snug line-clamp-2"
                 >
                   {lastAiActivity
                     ? lastAiActivity.label
-                    : 'AI melatih kecepatan, stamina & daya ledak secara otomatis...'}
+                    : 'AI Hard aktif melatih bar, jual bar, tukar diamond & beli doping!'}
                 </p>
               </div>
             </div>
@@ -590,12 +594,25 @@ export function TrainingScreen({
               const aiEvoMeta = EVOLUTION_META[aiEvo];
               const aiEff = getEffectiveAnimalStats(aiSpec, aiLvl);
               const aiWallet = getAiCoins(aiCoins, aiSpec.id);
+              const aiDia = getAiDiamonds(aiDiamonds, aiSpec.id);
+              const aiInv = getAiDopingInventory(aiDoping, aiSpec.id);
+              const aiDopingTotal = countTotalDoping(aiInv);
+              const aiBestDoping = getFirstOwnedDoping(aiInv);
               const aiTotalBars =
                 aiEff.speedBars + aiEff.staminaBars + aiEff.burstBars;
               const isJustUpdated = lastAiActivity?.animalId === aiSpec.id;
               const updatedStat = isJustUpdated ? lastAiActivity.stat : null;
               const highlightBorderColor =
-                updatedStat ? STAT_META[updatedStat].color : '#38BDF8';
+                lastAiActivity?.action === 'buy_doping'
+                  ? '#FACC15'
+                  : lastAiActivity?.action === 'sell_bar'
+                    ? '#F43F5E'
+                    : lastAiActivity?.action === 'diamond_to_coins' ||
+                        lastAiActivity?.action === 'buy_diamonds'
+                      ? '#38BDF8'
+                      : updatedStat
+                        ? STAT_META[updatedStat].color
+                        : '#38BDF8';
 
               const rows: Array<{
                 stat: TrainingStat;
@@ -650,17 +667,45 @@ export function TrainingScreen({
                               {aiEvoMeta.shortLabel}
                             </span>
                           )}
-                        </div>
-                        <div className="flex items-center gap-2 text-[10px] font-bold text-[#A89BBF] font-mono-num">
-                          <span>Koin AI: {aiWallet}</span>
-                          {isJustUpdated && lastAiActivity?.action === 'upgrade' && (
-                            <span className="text-[#4ADE80] font-black animate-pulse">
-                              +1 BAR AI!
+                          {aiDopingTotal > 0 && aiBestDoping && (
+                            <span
+                              data-testid={`ai-doping-badge-${aiSpec.id}`}
+                              className="px-1.5 py-0.5 rounded bg-[#FACC15] text-[#18151E] text-[8.5px] font-black leading-none border border-[#18151E] shrink-0"
+                            >
+                              ⚡{aiBestDoping}d{aiDopingTotal > 1 ? ` x${aiDopingTotal}` : ''}
                             </span>
                           )}
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-bold text-[#A89BBF] font-mono-num">
+                          <span>Koin: {aiWallet}</span>
+                          {aiDia > 0 && (
+                            <span className="text-[#38BDF8]">· {aiDia} 💎</span>
+                          )}
+                          {isJustUpdated && lastAiActivity?.action === 'upgrade' && (
+                            <span className="text-[#4ADE80] font-black animate-pulse">
+                              +1 BAR!
+                            </span>
+                          )}
+                          {isJustUpdated && lastAiActivity?.action === 'sell_bar' && (
+                            <span className="text-[#FB7185] font-black animate-pulse">
+                              JUAL BAR
+                            </span>
+                          )}
+                          {isJustUpdated && lastAiActivity?.action === 'buy_doping' && (
+                            <span className="text-[#FACC15] font-black animate-pulse">
+                              +DOPING!
+                            </span>
+                          )}
+                          {isJustUpdated &&
+                            (lastAiActivity?.action === 'diamond_to_coins' ||
+                              lastAiActivity?.action === 'buy_diamonds') && (
+                              <span className="text-[#38BDF8] font-black animate-pulse">
+                                TUKAR 💎
+                              </span>
+                            )}
                           {isJustUpdated && lastAiActivity?.action === 'earn' && (
                             <span className="text-[#FACC15] font-black animate-pulse">
-                              +500 KOIN
+                              +650 KOIN
                             </span>
                           )}
                         </div>
@@ -683,15 +728,25 @@ export function TrainingScreen({
                     {rows.map((row) => {
                       const meta = STAT_META[row.stat];
                       const isRowActive = updatedStat === row.stat;
+                      const isRowUpgrade =
+                        isRowActive && lastAiActivity?.action === 'upgrade';
+                      const isRowSell =
+                        isRowActive && lastAiActivity?.action === 'sell_bar';
                       return (
                         <div key={row.stat} className="flex flex-col gap-0.5">
                           <div className="flex items-center justify-between text-[10px] font-extrabold">
                             <span
                               className="flex items-center gap-1"
-                              style={{ color: isRowActive ? meta.color : '#D5CBE6' }}
+                              style={{
+                                color: isRowSell
+                                  ? '#FB7185'
+                                  : isRowUpgrade
+                                    ? meta.color
+                                    : '#D5CBE6',
+                              }}
                             >
                               <span>{meta.label}</span>
-                              {isRowActive && (
+                              {isRowUpgrade && (
                                 <span
                                   className="px-1 rounded text-[8.5px] font-black"
                                   style={{
@@ -700,6 +755,11 @@ export function TrainingScreen({
                                   }}
                                 >
                                   AI +1
+                                </span>
+                              )}
+                              {isRowSell && (
+                                <span className="px-1 rounded text-[8.5px] font-black bg-[#F43F5E] text-white">
+                                  AI -1
                                 </span>
                               )}
                             </span>

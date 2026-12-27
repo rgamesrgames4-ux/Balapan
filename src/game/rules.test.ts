@@ -5,6 +5,7 @@ import {
   activateRunnerSkill,
   applyTrainingUpgrade,
   awardAiRaceCoins,
+  awardAiRaceRewards,
   BURST_BAR_DIAMOND_VALUE,
   buyDopingWithDiamonds,
   calculateCoinReward,
@@ -14,6 +15,7 @@ import {
   computeRemainingMeters,
   computeTargetCameraX,
   consumeDopingItem,
+  countTotalDoping,
   createEmptyDopingInventory,
   createInitialRunners,
   determineCupTrophyRank,
@@ -21,9 +23,12 @@ import {
   evaluateAiDecision,
   exchangeBurstBarForDiamonds,
   exchangeCoinsForDiamonds,
+  exchangeDiamondsForCoins,
   exchangeSpeedBarForCoins,
   exchangeStaminaBarForCoins,
   getAiCoins,
+  getAiDiamonds,
+  getAiDopingInventory,
   getAnimalTraining,
   getCupRaceNumber,
   getEffectiveAnimalStats,
@@ -42,6 +47,7 @@ import {
   recordCupRaceResult,
   recordLombaRunResult,
   resetTrophiesAndLomba,
+  runPostRaceAiStrategy,
   SPEED_BAR_COIN_VALUE,
   STAMINA_BAR_COIN_VALUE,
   stepAutonomousAiTraining,
@@ -1196,6 +1202,175 @@ test('20-screen track, v3 full data wipe, and Elite (Perak/Gold Bar 1) -> Master
   assert.equal(getEvolutionTier(getAnimalTraining(aiEvoStep.aiTraining, 'dog')), 1);
   assert.ok(aiRes.changed);
 });
+
+test('HARD AI economy: sells bars for coins/diamonds, spends diamonds for coins or doping, and earns post-race rewards', () => {
+  // 1. Direct Diamond -> Coin exchange helper
+  const d2c = exchangeDiamondsForCoins(200, 2, 1);
+  assert.equal(d2c.ok, true);
+  assert.equal(d2c.coins, 200 + COINS_PER_DIAMOND);
+  assert.equal(d2c.diamonds, 1);
+
+  // 2. AI sells a Burst bar (+1 Diamond) when at 2 diamonds, then buys Doping (3 Diamonds -> 1d)
+  const stepSellBurst = stepAutonomousAiTraining(
+    { dog: { speed: 2, stamina: 2, burst: 2 } },
+    { dog: 100 },
+    'rabbit',
+    { rabbit: { speed: 3, stamina: 3, burst: 2 } },
+    () => 0.1,
+    { dog: 2 },
+    {},
+    true,
+  );
+  assert.equal(stepSellBurst.changed, true);
+  assert.equal(stepSellBurst.action, 'sell_bar');
+  assert.equal(stepSellBurst.animalId, 'dog');
+  assert.equal(stepSellBurst.stat, 'burst');
+  assert.equal(getAiDiamonds(stepSellBurst.aiDiamonds, 'dog'), 3);
+  assert.equal(getAnimalTraining(stepSellBurst.aiTraining, 'dog').burst, 1);
+
+  // Next step: with 3 diamonds, Hard AI immediately buys Doping!
+  const stepBuyDoping = stepAutonomousAiTraining(
+    stepSellBurst.aiTraining,
+    stepSellBurst.aiCoins,
+    'rabbit',
+    { rabbit: { speed: 3, stamina: 3, burst: 2 } },
+    () => 0.1,
+    stepSellBurst.aiDiamonds,
+    stepSellBurst.aiDoping,
+    true,
+  );
+  assert.equal(stepBuyDoping.changed, true);
+  assert.equal(stepBuyDoping.action, 'buy_doping');
+  assert.equal(stepBuyDoping.animalId, 'dog');
+  assert.equal(stepBuyDoping.dopingDuration, 1);
+  assert.equal(getAiDiamonds(stepBuyDoping.aiDiamonds, 'dog'), 0);
+  assert.equal(countTotalDoping(getAiDopingInventory(stepBuyDoping.aiDoping, 'dog')), 1);
+
+  // 3. AI sells a Stamina bar (+250 Koin) to hit 500 Koin -> Diamond -> Doping
+  const stepSellStamina = stepAutonomousAiTraining(
+    { dog: { speed: 2, stamina: 3, burst: 0 } },
+    { dog: 250 },
+    'rabbit',
+    { rabbit: { speed: 3, stamina: 3, burst: 2 } },
+    () => 0.1,
+    { dog: 1 },
+    {},
+    false,
+  );
+  assert.equal(stepSellStamina.changed, true);
+  assert.equal(stepSellStamina.action, 'sell_bar');
+  assert.equal(stepSellStamina.animalId, 'dog');
+  assert.equal(stepSellStamina.stat, 'stamina');
+  assert.equal(getAiCoins(stepSellStamina.aiCoins, 'dog'), 500);
+
+  // 4. AI spends Diamonds to buy Coins (1 Diamond -> +500 Koin) when short on coins for a crucial upgrade
+  const stepDiamondToCoins = stepAutonomousAiTraining(
+    { dog: { speed: 0, stamina: 0, burst: 0 } },
+    { dog: 100 },
+    'rabbit',
+    { rabbit: { speed: 3, stamina: 2, burst: 1 } },
+    () => 0.1,
+    { dog: 1 },
+    { dog: { 1: 1, 2: 0, 3: 0, 4: 0, 5: 0 } },
+    false,
+  );
+  assert.equal(stepDiamondToCoins.changed, true);
+  assert.equal(stepDiamondToCoins.action, 'diamond_to_coins');
+  assert.equal(stepDiamondToCoins.animalId, 'dog');
+  assert.equal(getAiCoins(stepDiamondToCoins.aiCoins, 'dog'), 600);
+  assert.equal(getAiDiamonds(stepDiamondToCoins.aiDiamonds, 'dog'), 0);
+
+  // 5. Post-race AI rewards give 1st-place AI +1 Diamond and Lomba AI trophy bonus coins + diamonds
+  const rewards = awardAiRaceRewards(
+    { dog: 500, cat: 500 },
+    { dog: 0, cat: 0 },
+    [
+      { id: 'dog', isHuman: false, rank: 1 },
+      { id: 'rabbit', isHuman: true, rank: 2 },
+      { id: 'cat', isHuman: false, rank: 3 },
+    ],
+    [
+      {
+        id: 't1',
+        raceModeId: 'lomba',
+        trophyName: 'Piala Lintasan Lomba',
+        rank: 1,
+        animalId: 'dog',
+        isAi: true,
+        ranksHistory: [],
+        earnedAt: 1,
+      },
+    ],
+  );
+  assert.equal(getAiCoins(rewards.aiCoins, 'dog'), 500 + 500 + 3000);
+  assert.equal(getAiDiamonds(rewards.aiDiamonds, 'dog'), 1 + 3);
+
+  // 6. Post-race strategy automatically uses AI's earned diamonds to buy Doping & train
+  const post = runPostRaceAiStrategy(
+    {},
+    rewards.aiCoins,
+    rewards.aiDiamonds,
+    {},
+    'rabbit',
+    { rabbit: { speed: 2, stamina: 2, burst: 2 } },
+    false,
+    3,
+    () => 0.1,
+  );
+  assert.ok(
+    countTotalDoping(getAiDopingInventory(post.aiDoping, 'dog')) >= 1,
+    'Hard AI must automatically spend earned diamonds on Doping after races',
+  );
+});
+
+test('HARD tactical race AI: protects non-9/9 stamina from loyo, counters human boosts, and fires owned Doping', () => {
+  const runners = createInitialRunners(
+    'rabbit',
+    () => 0.5,
+    { rabbit: { speed: 2, stamina: 2, burst: 2 } },
+    { dog: { speed: 2, stamina: 2, burst: 2 } },
+  );
+  const human = runners.find((r) => r.id === 'rabbit')!;
+  const aiDog = runners.find((r) => r.id === 'dog')!;
+
+  // 1. Mid-race stamina protection: at 32% stamina (below 40% safe floor), non-9/9 AI refuses to sprint into loyo
+  aiDog.x = START_LINE_X + 1600;
+  human.x = START_LINE_X + 1620;
+  aiDog.stamina = aiDog.staminaMax * 0.32;
+  const cautious = evaluateAiDecision(aiDog, human.x, () => 0.2, 5, human);
+  assert.equal(cautious.wantSprint, false, 'Hard AI avoids sprinting into loyo mid-race');
+
+  // 2. When human pops Doping, Hard AI with Doping immediately counter-fires its own Doping!
+  aiDog.stamina = aiDog.staminaMax * 0.8;
+  human.effect = 'doping_boost';
+  human.effectTimer = 3;
+  const counterDecision = evaluateAiDecision(
+    aiDog,
+    human.x,
+    () => 0.2,
+    5,
+    human,
+    { 1: 0, 2: 0, 3: 1, 4: 0, 5: 0 },
+  );
+  assert.equal(counterDecision.triggerDoping, 3, 'Hard AI counter-fires Doping when human boosts');
+  assert.equal(counterDecision.triggerSkill, false, 'Hard AI does not waste Skill on the same tick as Doping');
+
+  // 3. Final stretch killer: Hard AI fires owned Doping when trailing in the final stretch
+  human.effect = 'none';
+  human.effectTimer = 0;
+  aiDog.x = START_LINE_X + 3100; // ~72% progress
+  human.x = START_LINE_X + 3180;
+  const finalDecision = evaluateAiDecision(
+    aiDog,
+    human.x,
+    () => 0.2,
+    5,
+    human,
+    { 1: 1, 2: 0, 3: 0, 4: 0, 5: 1 },
+  );
+  assert.equal(finalDecision.triggerDoping, 5, 'Hard AI unleashes strongest Doping in final stretch to beat human');
+});
+
 
 
 

@@ -96,10 +96,12 @@ export interface AnimalTraining {
 
 export type TrainingMap = Partial<Record<AnimalId, AnimalTraining>>;
 export type AiCoinsMap = Partial<Record<AnimalId, number>>;
+export type AiDiamondsMap = Partial<Record<AnimalId, number>>;
 
 export type DopingDuration = 1 | 2 | 3 | 4 | 5;
 
 export type DopingInventory = Record<DopingDuration, number>;
+export type AiDopingMap = Partial<Record<AnimalId, DopingInventory>>;
 
 export interface DopingOffer {
   duration: DopingDuration;
@@ -255,6 +257,8 @@ export interface PersistedProgress {
   training: TrainingMap;
   aiTraining: TrainingMap;
   aiCoins: AiCoinsMap;
+  aiDiamonds: AiDiamondsMap;
+  aiDoping: AiDopingMap;
   dopingInventory: DopingInventory;
   equippedDoping: DopingDuration | null;
   cupRanksByMode: CupRanksMap;

@@ -74,7 +74,16 @@ export function getDopingMessage(
   playerId: AnimalId,
   duration: number,
 ): BroadcastMessage {
+  const isAi = actorId !== playerId;
   const label = labelAnimal(actorId, playerId);
+  if (isAi) {
+    return {
+      mood: 'climax',
+      banner: `AI HARD · Doping ${duration} Detik!`,
+      liveText: `AWAS! ${label} (AI) mengaktifkan Doping Daya Ledak ${duration} detik untuk menyalip!`,
+      analystText: `AI memakai strategi doping ${duration} detik demi mengejar dan mengalahkan Pemain 1!`,
+    };
+  }
   return {
     mood: 'climax',
     banner: `Doping Daya Ledak ${duration} Detik!`,

@@ -14,6 +14,8 @@ import {
 } from './rules';
 import type {
   AiCoinsMap,
+  AiDiamondsMap,
+  AiDopingMap,
   AnimalId,
   CupRanksMap,
   DopingDuration,
@@ -81,6 +83,8 @@ export function createDefaultProgress(): PersistedProgress {
     training: {},
     aiTraining: {},
     aiCoins: {},
+    aiDiamonds: {},
+    aiDoping: {},
     dopingInventory: createEmptyDopingInventory(),
     equippedDoping: null,
     cupRanksByMode: {},
@@ -196,6 +200,35 @@ function sanitizeAiCoins(raw: unknown): AiCoinsMap {
   return result;
 }
 
+function sanitizeAiDiamonds(raw: unknown): AiDiamondsMap {
+  if (!raw || typeof raw !== 'object') return {};
+  const result: AiDiamondsMap = {};
+  const record = raw as Record<string, unknown>;
+  for (const id of VALID_IDS) {
+    const val = record[id];
+    if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+      result[id] = Math.min(999, Math.floor(val));
+    }
+  }
+  return result;
+}
+
+function sanitizeAiDoping(raw: unknown): AiDopingMap {
+  if (!raw || typeof raw !== 'object') return {};
+  const result: AiDopingMap = {};
+  const record = raw as Record<string, unknown>;
+  for (const id of VALID_IDS) {
+    const entry = record[id];
+    if (!entry || typeof entry !== 'object') continue;
+    const inv = sanitizeDopingInventory(entry);
+    const hasAny = DOPING_DURATIONS.some((d) => inv[d] > 0);
+    if (hasAny) {
+      result[id] = inv;
+    }
+  }
+  return result;
+}
+
 function sanitizeTraining(raw: unknown): TrainingMap {
   if (!raw || typeof raw !== 'object') return {};
   const result: TrainingMap = {};
@@ -296,6 +329,8 @@ export function loadProgress(): PersistedProgress {
       training: sanitizeTraining(parsed.training),
       aiTraining: sanitizeTraining(parsed.aiTraining),
       aiCoins: sanitizeAiCoins(parsed.aiCoins),
+      aiDiamonds: sanitizeAiDiamonds(parsed.aiDiamonds),
+      aiDoping: sanitizeAiDoping(parsed.aiDoping),
       dopingInventory,
       equippedDoping: sanitizeEquippedDoping(parsed.equippedDoping, dopingInventory),
       cupRanksByMode: hasCurrentTrophySchema ? sanitizeCupRanks(parsed.cupRanksByMode) : {},
