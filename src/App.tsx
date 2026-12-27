@@ -57,7 +57,6 @@ import {
   getLombaRunNumber,
   isClosePhotoFinish,
   recordLombaRunResult,
-  resetTrophiesAndLomba,
   stepAutonomousAiTraining,
   stepRunnerPhysics,
   triggerPowerNap,
@@ -68,6 +67,7 @@ import type {
   BroadcastMessage,
   CameraMode,
   DopingDuration,
+  EvolutionTier,
   GameShellState,
   PersistedProgress,
   RaceModeId,
@@ -407,7 +407,10 @@ export default function App() {
   }, []);
 
   const handleTrainStat = useCallback(
-    (animalId: AnimalId, stat: TrainingStat): boolean => {
+    (
+      animalId: AnimalId,
+      stat: TrainingStat,
+    ): { ok: boolean; evolvedTo: EvolutionTier | null } => {
       audioEngine.unlock();
       const current = progressRef.current;
       const outcome = applyTrainingUpgrade(
@@ -416,7 +419,7 @@ export default function App() {
         animalId,
         stat,
       );
-      if (!outcome.ok) return false;
+      if (!outcome.ok) return { ok: false, evolvedTo: null };
       const updated: PersistedProgress = {
         ...current,
         coins: outcome.coins,
@@ -426,7 +429,7 @@ export default function App() {
       setProgress(updated);
       saveProgress(updated);
       audioEngine.playSkillBurst();
-      return true;
+      return { ok: true, evolvedTo: outcome.evolvedTo };
     },
     [],
   );
@@ -592,15 +595,6 @@ export default function App() {
     audioEngine.unlock();
     audioEngine.playSelectClick();
     setTitleOverlay(raceSelectReturnRef.current);
-  }, []);
-
-  const handleResetTrophies = useCallback(() => {
-    audioEngine.unlock();
-    audioEngine.playSelectClick();
-    const updated = resetTrophiesAndLomba(progressRef.current);
-    progressRef.current = updated;
-    setProgress(updated);
-    saveProgress(updated);
   }, []);
 
   const handleSelectRaceMode = useCallback((modeId: RaceModeId) => {
@@ -916,9 +910,6 @@ export default function App() {
       const playerEntry = standings.find((e) => e.id === sim.playerId) ?? standings[0];
       const coinsEarned = calculateCoinReward(playerEntry.rank);
       const currentProg = progressRef.current;
-      const newCoins = currentProg.coins + coinsEarned;
-      const newBest = Math.max(currentProg.bestCoins, newCoins);
-      const newWins = currentProg.wins + (playerEntry.rank === 1 ? 1 : 0);
 
       const updatedAiCoins = awardAiRaceCoins(currentProg.aiCoins, standings);
       const lombaOutcome = sim.isLomba
@@ -929,9 +920,17 @@ export default function App() {
             sim.playerId,
           )
         : null;
+      const lombaBonusCoins = lombaOutcome?.lombaBonusCoins ?? 0;
+      const lombaBonusDiamonds = lombaOutcome?.lombaBonusDiamonds ?? 0;
+      const newCoins = currentProg.coins + coinsEarned + lombaBonusCoins;
+      const newDiamonds = currentProg.diamonds + lombaBonusDiamonds;
+      const newBest = Math.max(currentProg.bestCoins, newCoins);
+      const newWins = currentProg.wins + (playerEntry.rank === 1 ? 1 : 0);
+
       const updatedProg: PersistedProgress = {
         ...currentProg,
         coins: newCoins,
+        diamonds: newDiamonds,
         bestCoins: newBest,
         wins: newWins,
         raceNumber: lombaOutcome ? lombaOutcome.nextRunNumber : 1,
@@ -958,7 +957,10 @@ export default function App() {
         playerTime: playerEntry.finishTime,
         wasPhotoFinish: sim.wasPhotoFinish,
         coinsEarned,
+        lombaBonusCoins,
+        lombaBonusDiamonds,
         totalCoins: newCoins,
+        totalDiamonds: newDiamonds,
         bestCoins: newBest,
         cupRanksHistory: lombaOutcome ? lombaOutcome.seriesPlayerRanks : [],
         lombaRunsHistory: lombaOutcome ? lombaOutcome.seriesRuns : [],
@@ -1511,6 +1513,7 @@ export default function App() {
           diamonds={progress.diamonds}
           wins={progress.wins}
           training={progress.training}
+          aiTraining={progress.aiTraining}
           onSelectAnimal={handleSelectAnimal}
           onStartRace={handleOpenRaceSelect}
           onOpenTraining={handleOpenTraining}
@@ -1566,7 +1569,6 @@ export default function App() {
           trophies={progress.trophies}
           onSelectMode={handleSelectRaceMode}
           onLaunchRace={handleLaunchRace}
-          onResetTrophies={handleResetTrophies}
           onBack={handleCloseRaceSelect}
         />
       )}

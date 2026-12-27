@@ -14,6 +14,7 @@ export type RaceModeId =
   | 'pendek_2'
   | 'menengah'
   | 'jarak_jauh'
+  | 'sangat_panjang'
   | 'lomba';
 
 export interface RaceModeSpec {
@@ -84,10 +85,13 @@ export type CameraMode = 'leader' | 'player';
 
 export type TrainingStat = 'speed' | 'stamina' | 'burst';
 
+export type EvolutionTier = 0 | 1 | 2; // 0 = Normal, 1 = Elite (Perak), 2 = Master
+
 export interface AnimalTraining {
-  speed: number; // 0..8
-  stamina: number; // 0..8
-  burst: number; // 0..8
+  speed: number; // 0..8 (1..9 bars in current tier)
+  stamina: number; // 0..8 (1..9 bars in current tier)
+  burst: number; // 0..8 (1..9 bars in current tier)
+  evolution?: EvolutionTier;
 }
 
 export type TrainingMap = Partial<Record<AnimalId, AnimalTraining>>;
@@ -223,7 +227,10 @@ export interface RaceResultSummary {
   playerTime: number;
   wasPhotoFinish: boolean;
   coinsEarned: number;
+  lombaBonusCoins: number;
+  lombaBonusDiamonds: number;
   totalCoins: number;
+  totalDiamonds: number;
   bestCoins: number;
   cupRanksHistory: number[];
   lombaRunsHistory: LombaRunRecord[];

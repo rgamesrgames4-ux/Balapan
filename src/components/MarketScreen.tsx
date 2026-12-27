@@ -17,7 +17,10 @@ import {
   BURST_BAR_DIAMOND_VALUE,
   COINS_PER_DIAMOND,
   DOPING_CATALOG,
+  EVOLUTION_META,
   getAnimalTraining,
+  getEvolutionTier,
+  getStatBarSlotStyle,
   SPEED_BAR_COIN_VALUE,
   STAMINA_BAR_COIN_VALUE,
   TOTAL_STAT_BARS,
@@ -67,6 +70,8 @@ export function MarketScreen({
 }: MarketScreenProps) {
   const animal = ANIMAL_BY_ID[selectedAnimalId];
   const levels = getAnimalTraining(training, selectedAnimalId);
+  const evo = getEvolutionTier(levels);
+  const evoMeta = EVOLUTION_META[evo];
   const [notice, setNotice] = useState<string | null>(null);
 
   const barExchanges = [
@@ -207,11 +212,25 @@ export function MarketScreen({
                 lane={animal.lane}
                 laneColor={animal.laneColor}
                 size={34}
+                evolution={evo}
               />
               <div className="min-w-0">
-                <h2 className="font-display text-xs sm:text-sm font-black text-white leading-tight truncate">
-                  Tukar Bar {animal.name} → Koin & Diamond
-                </h2>
+                <div className="flex items-center gap-1.5">
+                  <h2 className="font-display text-xs sm:text-sm font-black text-white leading-tight truncate">
+                    Tukar Bar {animal.name} → Koin & Diamond
+                  </h2>
+                  {evo > 0 && (
+                    <span
+                      className="px-1.5 py-0.5 rounded text-[8.5px] font-black leading-none border border-[#18151E] shrink-0"
+                      style={{
+                        backgroundColor: evoMeta.badgeBg,
+                        color: evoMeta.badgeText,
+                      }}
+                    >
+                      {evoMeta.shortLabel}
+                    </span>
+                  )}
+                </div>
                 <p className="text-[10px] sm:text-[11px] font-semibold text-[#C4B8D9] truncate">
                   Kecepatan 100 Koin · Stamina 250 Koin · Daya Ledak 1 💎
                 </p>
@@ -258,16 +277,25 @@ export function MarketScreen({
 
                     {/* 9-Bar Preview */}
                     <div className="mt-2 grid grid-cols-9 gap-0.5" aria-hidden="true">
-                      {NINE_SLOTS.map((step) => (
-                        <div
-                          key={step}
-                          className="h-2 rounded-[2px] border border-[#3B334D]"
-                          style={{
-                            backgroundColor:
-                              step <= item.filled ? item.color : '#09090B',
-                          }}
-                        />
-                      ))}
+                      {NINE_SLOTS.map((step) => {
+                        const slotStyle = getStatBarSlotStyle(
+                          evo,
+                          step,
+                          item.filled,
+                          item.color,
+                        );
+                        return (
+                          <div
+                            key={step}
+                            data-bar-kind={slotStyle.kind}
+                            className="h-2 rounded-[2px] border"
+                            style={{
+                              background: slotStyle.background,
+                              borderColor: slotStyle.borderColor,
+                            }}
+                          />
+                        );
+                      })}
                     </div>
                   </div>
 

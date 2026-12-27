@@ -7,7 +7,6 @@ import {
   ChevronRight,
   Flag,
   Play,
-  RotateCcw,
   Trophy,
 } from 'lucide-react';
 import { ANIMAL_BY_ID } from '../game/animals';
@@ -37,7 +36,6 @@ interface RaceSelectScreenProps {
   trophies: readonly TrophyRecord[];
   onSelectMode: (modeId: RaceModeId) => void;
   onLaunchRace: (modeId: RaceModeId) => void;
-  onResetTrophies: () => void;
   onBack: () => void;
 }
 
@@ -176,7 +174,6 @@ export function RaceSelectScreen({
   trophies,
   onSelectMode,
   onLaunchRace,
-  onResetTrophies,
   onBack,
 }: RaceSelectScreenProps) {
   const animal = ANIMAL_BY_ID[selectedAnimalId];
@@ -331,7 +328,7 @@ export function RaceSelectScreen({
         <div className="mt-1 flex items-center justify-between text-[10px] font-bold text-[#A89BBF] px-1">
           <span className="flex items-center gap-0.5">
             {activePanel === 'tracks' ? (
-              <span>6 lintasan biasa + Lintasan Lomba</span>
+              <span>7 lintasan (1–20 layar) + Lintasan Lomba</span>
             ) : (
               <>
                 <ChevronLeft className="w-3 h-3 text-[#FACC15]" />
@@ -399,7 +396,7 @@ export function RaceSelectScreen({
             </div>
           </div>
 
-          {/* 6 Regular Track Cards + Lintasan Lomba at very bottom below 7-screen track */}
+          {/* 7 Regular Track Cards (1..7 + 20-Screen Ultra) + Lintasan Lomba at very bottom */}
           <div
             className="mt-2 grid grid-cols-2 gap-1.5 sm:gap-2.5"
             role="radiogroup"
@@ -408,6 +405,7 @@ export function RaceSelectScreen({
             {REGULAR_RACE_MODES.map((mode) => {
               const selected = mode.id === selectedRaceMode;
               const track = getTrackConfig(mode.screens);
+              const isUltraLong = mode.id === 'sangat_panjang';
               return (
                 <button
                   key={mode.id}
@@ -417,19 +415,30 @@ export function RaceSelectScreen({
                   data-testid={`track-card-${mode.id}`}
                   onClick={() => onSelectMode(mode.id)}
                   className={`relative rounded-xl p-2 sm:p-3 text-left border-2 transition-colors cursor-pointer flex flex-col justify-between ${
+                    isUltraLong ? 'col-span-2' : ''
+                  } ${
                     selected
                       ? 'bg-[#2C243D] border-[#FACC15] shadow-[0_0_0_2px_rgba(250,204,21,0.3)]'
-                      : 'bg-[#221D2B] border-[#3C334E] hover:border-[#6E5E91]'
+                      : isUltraLong
+                        ? 'bg-[#251C36] border-[#A855F7]/70 hover:border-[#C084FC]'
+                        : 'bg-[#221D2B] border-[#3C334E] hover:border-[#6E5E91]'
                   }`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-1">
-                      <span
-                        className="px-1.5 py-0.5 rounded-md text-[9.5px] sm:text-[10.5px] font-black font-mono-num text-[#18151E] leading-none"
-                        style={{ backgroundColor: mode.accentColor }}
-                      >
-                        {mode.badge}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="px-1.5 py-0.5 rounded-md text-[9.5px] sm:text-[10.5px] font-black font-mono-num text-[#18151E] leading-none"
+                          style={{ backgroundColor: mode.accentColor }}
+                        >
+                          {mode.badge}
+                        </span>
+                        {isUltraLong && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-[#18151E] border border-[#C084FC]/60 text-[9px] font-black text-[#E9D5FF] leading-none">
+                            ARENA EVOLUSI
+                          </span>
+                        )}
+                      </div>
                       {selected ? (
                         <span className="w-4 h-4 rounded-full bg-[#FACC15] text-[#18151E] flex items-center justify-center shrink-0">
                           <Check className="w-2.5 h-2.5 stroke-[3.5]" />
@@ -451,21 +460,33 @@ export function RaceSelectScreen({
                     <div className="flex items-center justify-between text-[9px] sm:text-[10px] font-bold text-[#A89BBF] mb-1">
                       <span>Jarak</span>
                       <span className="font-mono-num text-white">
-                        {Math.round(track.raceDistance)}m
+                        {Math.round(track.raceDistance).toLocaleString('id-ID')}m
                       </span>
                     </div>
-                    <div className="grid grid-cols-7 gap-0.5 h-1.5">
-                      {Array.from({ length: MAX_BARS }, (_, i) => (
-                        <span
-                          key={i}
-                          className="rounded-sm"
-                          style={{
-                            backgroundColor:
-                              i < mode.screens ? mode.accentColor : '#14111A',
-                          }}
-                        />
-                      ))}
-                    </div>
+                    {isUltraLong ? (
+                      <div className="grid grid-cols-10 gap-0.5 h-1.5">
+                        {Array.from({ length: 10 }, (_, i) => (
+                          <span
+                            key={i}
+                            className="rounded-sm"
+                            style={{ backgroundColor: mode.accentColor }}
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-7 gap-0.5 h-1.5">
+                        {Array.from({ length: MAX_BARS }, (_, i) => (
+                          <span
+                            key={i}
+                            className="rounded-sm"
+                            style={{
+                              backgroundColor:
+                                i < mode.screens ? mode.accentColor : '#14111A',
+                            }}
+                          />
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </button>
               );
@@ -551,6 +572,31 @@ export function RaceSelectScreen({
                   );
                 })}
               </div>
+
+              {/* Hadiah Juara Lomba: Piala + Koin + Diamond */}
+              <div
+                data-testid="lomba-card-prizes"
+                className="mt-2 grid grid-cols-3 gap-1 text-center"
+              >
+                <div className="rounded-md bg-[#18151E]/90 border border-[#FACC15]/50 px-1 py-1">
+                  <div className="text-[8.5px] font-black text-[#FACC15]">JUARA 1</div>
+                  <div className="text-[9px] font-mono-num font-black text-white whitespace-nowrap">
+                    3000 + 3💎
+                  </div>
+                </div>
+                <div className="rounded-md bg-[#18151E]/90 border border-[#CBD5E1]/40 px-1 py-1">
+                  <div className="text-[8.5px] font-black text-[#E2E8F0]">JUARA 2</div>
+                  <div className="text-[9px] font-mono-num font-black text-white whitespace-nowrap">
+                    2000 + 2💎
+                  </div>
+                </div>
+                <div className="rounded-md bg-[#18151E]/90 border border-[#F59E0B]/45 px-1 py-1">
+                  <div className="text-[8.5px] font-black text-[#FDBA74]">JUARA 3</div>
+                  <div className="text-[9px] font-mono-num font-black text-white whitespace-nowrap">
+                    1000 + 1💎
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -630,6 +676,40 @@ export function RaceSelectScreen({
                   </div>
                 );
               })}
+            </div>
+
+            {/* Hadiah Pemenang Lomba 5x Lari */}
+            <div
+              data-testid="lomba-tab-prizes"
+              className="mt-2 pt-2 border-t border-white/10 grid grid-cols-3 gap-1.5 text-center"
+            >
+              <div className="rounded-lg bg-[#181420] border border-[#FACC15]/50 px-1.5 py-1">
+                <div className="text-[8.5px] font-black text-[#FACC15]">PIALA J1</div>
+                <div className="text-[9.5px] font-mono-num font-black text-[#4ADE80] whitespace-nowrap">
+                  3000 Koin
+                </div>
+                <div className="text-[9px] font-mono-num font-black text-[#38BDF8]">
+                  + 3 💎
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#181420] border border-[#CBD5E1]/40 px-1.5 py-1">
+                <div className="text-[8.5px] font-black text-[#E2E8F0]">PIALA J2</div>
+                <div className="text-[9.5px] font-mono-num font-black text-[#4ADE80] whitespace-nowrap">
+                  2000 Koin
+                </div>
+                <div className="text-[9px] font-mono-num font-black text-[#38BDF8]">
+                  + 2 💎
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#181420] border border-[#F59E0B]/45 px-1.5 py-1">
+                <div className="text-[8.5px] font-black text-[#FDBA74]">PIALA J3</div>
+                <div className="text-[9.5px] font-mono-num font-black text-[#4ADE80] whitespace-nowrap">
+                  1000 Koin
+                </div>
+                <div className="text-[9px] font-mono-num font-black text-[#38BDF8]">
+                  + 1 💎
+                </div>
+              </div>
             </div>
           </div>
 
@@ -713,13 +793,13 @@ export function RaceSelectScreen({
           </div>
         </section>
 
-        {/* PANEL 3 (RIGHT): KOLEKSI PIALA (P1 + AI) + RESET PIALA BUTTON */}
+        {/* PANEL 3 (RIGHT): KOLEKSI PIALA (P1 + AI) */}
         <section
           aria-label="Panel Koleksi Piala"
           data-testid="trophy-cabinet-panel"
           className="w-full shrink-0 snap-center flex flex-col min-h-0 overflow-y-auto pl-0.5 pb-1"
         >
-          {/* Trophy Summary + Explicit Reset Piala Button */}
+          {/* Trophy Summary */}
           <div className="rounded-xl bg-[#221D2B] border-2 border-[#3C334E] px-2.5 py-2 shrink-0">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -732,17 +812,6 @@ export function RaceSelectScreen({
                   <span className="text-[#38BDF8]">AI: {aiTrophyCount}</span>
                 </div>
               </div>
-
-              <button
-                type="button"
-                data-testid="reset-trophies-btn"
-                onClick={onResetTrophies}
-                disabled={trophies.length === 0 && lombaRuns.length === 0}
-                className="h-8 px-2.5 rounded-lg bg-[#3B1D2A] hover:bg-[#522438] disabled:opacity-45 disabled:cursor-not-allowed text-[#FDA4AF] border-2 border-[#F43F5E]/60 font-display text-[10.5px] sm:text-xs font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                <span>Reset Piala</span>
-              </button>
             </div>
 
             {/* Filter Switcher: Semua | Piala P1 | Piala AI */}
@@ -802,7 +871,7 @@ export function RaceSelectScreen({
               </div>
               <p className="mt-1 text-[11px] sm:text-xs font-semibold text-[#C4B8D9] max-w-xs leading-relaxed">
                 Ikuti <span className="text-[#FACC15] font-extrabold">Lintasan Lomba (5x Lari)</span>{' '}
-                di bawah lintasan 7 layar untuk mengumpulkan piala P1 dan AI!
+                di bagian bawah daftar lintasan untuk mengumpulkan piala P1 dan AI!
               </p>
             </div>
           ) : (

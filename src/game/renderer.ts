@@ -599,9 +599,24 @@ function drawRunnerWithBadges(
   isTitleMode: boolean,
 ): void {
   const spec = ANIMAL_BY_ID[runner.id];
+  const evolution = runner.training.evolution ?? 0;
 
-  // Ground shadow
+  // Ground shadow (metallic silver aura for Elite, blazing gold-crimson aura for Master)
   ctx.save();
+  if (evolution === 1) {
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(sx, cy + 16 * scale, 28 * scale, 9 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (evolution === 2) {
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(sx, cy + 16 * scale, 30 * scale, 10 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+    ctx.lineWidth = 2 * scale;
+    ctx.stroke();
+  }
   ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
   ctx.beginPath();
   ctx.ellipse(sx, cy + 17 * scale, 22 * scale, 6.5 * scale, 0, 0, Math.PI * 2);
@@ -658,7 +673,32 @@ function drawRunnerWithBadges(
   ctx.rotate(tilt);
   ctx.scale(scale * runner.squashX, scale * runner.squashY * napSquashY);
 
-  drawAnimalSprite(ctx, runner.id, runner.lane, spec.laneColor, runner.stridePhase, runner.effect, isMoving);
+  drawAnimalSprite(
+    ctx,
+    runner.id,
+    runner.lane,
+    spec.laneColor,
+    runner.stridePhase,
+    runner.effect,
+    isMoving,
+    evolution,
+  );
+
+  // Mini gold crown for Master evolution on the race track
+  if (evolution === 2) {
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = '#991B1B';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(8, -19);
+    ctx.lineTo(10, -26);
+    ctx.lineTo(14, -22);
+    ctx.lineTo(18, -26);
+    ctx.lineTo(20, -19);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
 
   // Brief white hit-flash overlay on skill activation
   if (runner.hitFlashTimer > 0) {
@@ -801,6 +841,25 @@ function drawEye(
   ctx.fill();
 }
 
+function evoCoat(
+  normalHex: string,
+  role: 'primary' | 'secondary' | 'light' | 'dark',
+  evolution: 0 | 1 | 2,
+): string {
+  if (evolution === 0) return normalHex;
+  if (evolution === 1) {
+    if (role === 'primary') return '#CBD5E1';
+    if (role === 'secondary') return '#94A3B8';
+    if (role === 'light') return '#F8FAFC';
+    return '#64748B';
+  }
+  // Evolution 2 (Master): Vivid Red (Merah)
+  if (role === 'primary') return '#EF4444';
+  if (role === 'secondary') return '#B91C1C';
+  if (role === 'light') return '#FCA5A5';
+  return '#991B1B';
+}
+
 function drawAnimalSprite(
   ctx: CanvasRenderingContext2D,
   id: AnimalId,
@@ -809,9 +868,13 @@ function drawAnimalSprite(
   stridePhase: number,
   effect: RunnerState['effect'],
   isMoving: boolean,
+  evolution: 0 | 1 | 2 = 0,
 ): void {
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
+  const c = (hex: string, role: 'primary' | 'secondary' | 'light' | 'dark') =>
+    evoCoat(hex, role, evolution);
+  const saddleColor = evolution === 2 ? '#B91C1C' : evolution === 1 ? '#94A3B8' : laneColor;
 
   switch (id) {
     case 'dog': {
@@ -822,13 +885,13 @@ function drawAnimalSprite(
       ctx.moveTo(-18, -2);
       ctx.quadraticCurveTo(-26, -8 + Math.sin(stridePhase * 1.4) * 3, -24, -12);
       ctx.stroke();
-      ctx.strokeStyle = '#A0522D';
+      ctx.strokeStyle = c('#A0522D', 'primary');
       ctx.lineWidth = 2.5;
       ctx.stroke();
 
-      drawLegs(ctx, stridePhase, isMoving, '#8B4513', 11, 5);
+      drawLegs(ctx, stridePhase, isMoving, c('#8B4513', 'secondary'), 11, 5);
       // Body
-      ctx.fillStyle = '#A0522D';
+      ctx.fillStyle = c('#A0522D', 'primary');
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2.8;
       ctx.beginPath();
@@ -841,7 +904,7 @@ function drawAnimalSprite(
       ctx.fill();
       ctx.stroke();
       // Snout
-      ctx.fillStyle = '#DEB887';
+      ctx.fillStyle = c('#DEB887', 'light');
       ctx.beginPath();
       ctx.ellipse(23, -3.5, 5.5, 4.2, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -852,13 +915,13 @@ function drawAnimalSprite(
       ctx.arc(27, -5, 2.3, 0, Math.PI * 2);
       ctx.fill();
       // Floppy ear
-      ctx.fillStyle = '#6B3410';
+      ctx.fillStyle = c('#6B3410', 'dark');
       ctx.beginPath();
       ctx.ellipse(9.5, -4, 4.5, 8, 0.25, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       drawEye(ctx, 18.5, -8.5, effect);
-      drawSaddle(ctx, lane, laneColor, -4, -1);
+      drawSaddle(ctx, lane, saddleColor, -4, -1);
       break;
     }
     case 'cat': {
@@ -869,13 +932,13 @@ function drawAnimalSprite(
       ctx.moveTo(-17, -1);
       ctx.bezierCurveTo(-27, -4, -27, -18, -20, -18);
       ctx.stroke();
-      ctx.strokeStyle = '#F59E42';
+      ctx.strokeStyle = c('#F59E42', 'primary');
       ctx.lineWidth = 3;
       ctx.stroke();
 
-      drawLegs(ctx, stridePhase, isMoving, '#E0872A', 11, 5);
+      drawLegs(ctx, stridePhase, isMoving, c('#E0872A', 'secondary'), 11, 5);
       // Body
-      ctx.fillStyle = '#F59E42';
+      ctx.fillStyle = c('#F59E42', 'primary');
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2.8;
       ctx.beginPath();
@@ -883,12 +946,12 @@ function drawAnimalSprite(
       ctx.fill();
       ctx.stroke();
       // White belly
-      ctx.fillStyle = '#FFF7ED';
+      ctx.fillStyle = c('#FFF7ED', 'light');
       ctx.beginPath();
       ctx.ellipse(0, 6.5, 11, 4.5, 0, 0, Math.PI * 2);
       ctx.fill();
       // Ears
-      ctx.fillStyle = '#F59E42';
+      ctx.fillStyle = c('#F59E42', 'secondary');
       ctx.beginPath();
       ctx.moveTo(9, -12);
       ctx.lineTo(12, -21);
@@ -904,22 +967,23 @@ function drawAnimalSprite(
       ctx.fill();
       ctx.stroke();
       // Head
+      ctx.fillStyle = c('#F59E42', 'primary');
       ctx.beginPath();
       ctx.arc(15, -6, 10, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       // Pink nose
-      ctx.fillStyle = '#FB7185';
+      ctx.fillStyle = c('#FB7185', 'light');
       ctx.beginPath();
       ctx.arc(23.5, -5, 2, 0, Math.PI * 2);
       ctx.fill();
       drawEye(ctx, 18.5, -7.5, effect);
-      drawSaddle(ctx, lane, laneColor, -4, -1);
+      drawSaddle(ctx, lane, saddleColor, -4, -1);
       break;
     }
     case 'rabbit': {
       // Fluffy cotton tail
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = c('#FFFFFF', 'light');
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
@@ -927,9 +991,9 @@ function drawAnimalSprite(
       ctx.fill();
       ctx.stroke();
 
-      drawLegs(ctx, stridePhase, isMoving, '#F1F5F9', 10, 5);
+      drawLegs(ctx, stridePhase, isMoving, c('#F1F5F9', 'secondary'), 10, 5);
       // Tall ears
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = c('#FFFFFF', 'primary');
       ctx.beginPath();
       ctx.ellipse(10, -20, 4, 10, -0.25, 0, Math.PI * 2);
       ctx.fill();
@@ -938,12 +1002,12 @@ function drawAnimalSprite(
       ctx.ellipse(16, -20, 4, 10, -0.05, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#F9A8D4';
+      ctx.fillStyle = c('#F9A8D4', 'light');
       ctx.beginPath();
       ctx.ellipse(16, -20, 1.8, 6.2, -0.05, 0, Math.PI * 2);
       ctx.fill();
       // Body
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = c('#FFFFFF', 'primary');
       ctx.beginPath();
       ctx.ellipse(-2, 1, 18, 11.5, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -953,18 +1017,18 @@ function drawAnimalSprite(
       ctx.arc(15, -5, 10, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#F472B6';
+      ctx.fillStyle = c('#F472B6', 'dark');
       ctx.beginPath();
       ctx.arc(24, -4.5, 2, 0, Math.PI * 2);
       ctx.fill();
       drawEye(ctx, 18.5, -7, effect);
-      drawSaddle(ctx, lane, laneColor, -4, 0);
+      drawSaddle(ctx, lane, saddleColor, -4, 0);
       break;
     }
     case 'hamster': {
-      drawLegs(ctx, stridePhase, isMoving, '#FDE68A', 8.5, 6);
+      drawLegs(ctx, stridePhase, isMoving, c('#FDE68A', 'secondary'), 8.5, 6);
       // Chubby round body
-      ctx.fillStyle = '#D97736';
+      ctx.fillStyle = c('#D97736', 'primary');
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2.8;
       ctx.beginPath();
@@ -972,38 +1036,39 @@ function drawAnimalSprite(
       ctx.fill();
       ctx.stroke();
       // Cream belly patch
-      ctx.fillStyle = '#FEF3C7';
+      ctx.fillStyle = c('#FEF3C7', 'light');
       ctx.beginPath();
       ctx.ellipse(4, 7.5, 12, 6, 0, 0, Math.PI * 2);
       ctx.fill();
       // Round ears
-      ctx.fillStyle = '#D97736';
+      ctx.fillStyle = c('#D97736', 'secondary');
       ctx.beginPath();
       ctx.arc(11, -13, 4.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       // Head / puffy cheek
+      ctx.fillStyle = c('#D97736', 'primary');
       ctx.beginPath();
       ctx.arc(14, -4, 10.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#FDE68A';
+      ctx.fillStyle = c('#FDE68A', 'light');
       ctx.beginPath();
       ctx.arc(19.5, -1, 5.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#FB7185';
+      ctx.fillStyle = INK;
       ctx.beginPath();
       ctx.arc(24, -3, 2, 0, Math.PI * 2);
       ctx.fill();
       drawEye(ctx, 18, -7, effect);
-      drawSaddle(ctx, lane, laneColor, -5, 0);
+      drawSaddle(ctx, lane, saddleColor, -5, 0);
       break;
     }
     case 'turtle': {
-      drawLegs(ctx, stridePhase, isMoving, '#4ADE80', 9, 6);
+      drawLegs(ctx, stridePhase, isMoving, c('#4ADE80', 'secondary'), 9, 6);
       // Green head poking forward
-      ctx.fillStyle = '#4ADE80';
+      ctx.fillStyle = c('#4ADE80', 'light');
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2.8;
       ctx.beginPath();
@@ -1011,7 +1076,7 @@ function drawAnimalSprite(
       ctx.fill();
       ctx.stroke();
       // Domed shell
-      ctx.fillStyle = '#16A34A';
+      ctx.fillStyle = c('#16A34A', 'primary');
       ctx.beginPath();
       ctx.ellipse(-2, 0, 18.5, 13, 0, Math.PI, 0, false);
       ctx.lineTo(16.5, 6);
@@ -1020,12 +1085,12 @@ function drawAnimalSprite(
       ctx.fill();
       ctx.stroke();
       // Shell bottom rim
-      ctx.fillStyle = '#BBF7D0';
+      ctx.fillStyle = c('#BBF7D0', 'secondary');
       drawRoundedRect(ctx, -20, 4, 36, 4.5, 2);
       ctx.fill();
       ctx.stroke();
       drawEye(ctx, 22, -4, effect);
-      drawSaddle(ctx, lane, laneColor, -3, -2);
+      drawSaddle(ctx, lane, saddleColor, -3, -2);
       break;
     }
     case 'ostrich': {
@@ -1039,12 +1104,12 @@ function drawAnimalSprite(
       ctx.moveTo(4, 6);
       ctx.lineTo(4 - swing, 18);
       ctx.stroke();
-      ctx.strokeStyle = '#FB923C';
+      ctx.strokeStyle = c('#FB923C', 'secondary');
       ctx.lineWidth = 2.4;
       ctx.stroke();
 
       // Fluffy white tail feathers
-      ctx.fillStyle = '#F8FAFC';
+      ctx.fillStyle = c('#F8FAFC', 'light');
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
@@ -1053,7 +1118,7 @@ function drawAnimalSprite(
       ctx.stroke();
 
       // Feathered dark body
-      ctx.fillStyle = '#3B2F3F';
+      ctx.fillStyle = c('#3B2F3F', 'primary');
       ctx.beginPath();
       ctx.ellipse(-2, 0, 17, 11.5, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -1066,12 +1131,12 @@ function drawAnimalSprite(
       ctx.moveTo(11, -3);
       ctx.quadraticCurveTo(16, -12, 15, -18);
       ctx.stroke();
-      ctx.strokeStyle = '#F5B7A9';
+      ctx.strokeStyle = c('#F5B7A9', 'light');
       ctx.lineWidth = 4.6;
       ctx.stroke();
 
       // Small head + yellow beak
-      ctx.fillStyle = '#F5B7A9';
+      ctx.fillStyle = c('#F5B7A9', 'light');
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
@@ -1089,7 +1154,7 @@ function drawAnimalSprite(
       ctx.stroke();
 
       drawEye(ctx, 18, -20, effect);
-      drawSaddle(ctx, lane, laneColor, -3, -1);
+      drawSaddle(ctx, lane, saddleColor, -3, -1);
       break;
     }
     case 'penguin': {
@@ -1108,7 +1173,7 @@ function drawAnimalSprite(
       ctx.stroke();
 
       // Sleek leaning body
-      ctx.fillStyle = '#1E293B';
+      ctx.fillStyle = c('#1E293B', 'primary');
       ctx.lineWidth = 2.8;
       ctx.beginPath();
       ctx.ellipse(0, 0, 18, 12.5, -0.15, 0, Math.PI * 2);
@@ -1116,20 +1181,20 @@ function drawAnimalSprite(
       ctx.stroke();
 
       // Crisp white tummy
-      ctx.fillStyle = '#F8FAFC';
+      ctx.fillStyle = c('#F8FAFC', 'light');
       ctx.beginPath();
       ctx.ellipse(4, 4.5, 11.5, 7, -0.1, 0, Math.PI * 2);
       ctx.fill();
 
       // Head
-      ctx.fillStyle = '#1E293B';
+      ctx.fillStyle = c('#1E293B', 'primary');
       ctx.beginPath();
       ctx.arc(14, -7, 9.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
       // White cheek
-      ctx.fillStyle = '#F8FAFC';
+      ctx.fillStyle = c('#F8FAFC', 'light');
       ctx.beginPath();
       ctx.arc(17, -5, 5, 0, Math.PI * 2);
       ctx.fill();
@@ -1145,13 +1210,13 @@ function drawAnimalSprite(
       ctx.stroke();
 
       drawEye(ctx, 17.5, -8.5, effect);
-      drawSaddle(ctx, lane, laneColor, -4, -1);
+      drawSaddle(ctx, lane, saddleColor, -4, -1);
       break;
     }
     case 'sloth': {
-      drawLegs(ctx, stridePhase, isMoving, '#766559', 11, 5);
+      drawLegs(ctx, stridePhase, isMoving, c('#766559', 'secondary'), 11, 5);
       // Furry taupe body
-      ctx.fillStyle = '#8D7B6D';
+      ctx.fillStyle = c('#8D7B6D', 'primary');
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2.8;
       ctx.beginPath();
@@ -1164,12 +1229,12 @@ function drawAnimalSprite(
       ctx.fill();
       ctx.stroke();
       // Cream face mask
-      ctx.fillStyle = '#F5EBE0';
+      ctx.fillStyle = c('#F5EBE0', 'light');
       ctx.beginPath();
       ctx.ellipse(17.5, -4, 7.2, 6.5, 0, 0, Math.PI * 2);
       ctx.fill();
       // Signature dark eye patch
-      ctx.fillStyle = '#5C4B40';
+      ctx.fillStyle = c('#5C4B40', 'dark');
       ctx.beginPath();
       ctx.ellipse(19, -6, 4.2, 2.8, 0.2, 0, Math.PI * 2);
       ctx.fill();
@@ -1179,7 +1244,7 @@ function drawAnimalSprite(
       ctx.arc(23.5, -3.5, 1.9, 0, Math.PI * 2);
       ctx.fill();
       drawEye(ctx, 18.5, -6, effect);
-      drawSaddle(ctx, lane, laneColor, -4, -1);
+      drawSaddle(ctx, lane, saddleColor, -4, -1);
       break;
     }
   }

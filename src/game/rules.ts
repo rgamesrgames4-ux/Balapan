@@ -26,6 +26,7 @@ import type {
   DopingDuration,
   DopingInventory,
   DopingOffer,
+  EvolutionTier,
   LombaPodiumLeader,
   LombaRunRecord,
   PersistedProgress,
@@ -42,8 +43,91 @@ import { LOMBA_MODE_ID, TROPHY_SCHEMA_VERSION } from './constants';
 export const TOTAL_STAT_BARS = 9;
 export const BASE_STAT_BARS = 1;
 export const MAX_TRAINING_LEVEL = TOTAL_STAT_BARS - BASE_STAT_BARS; // 8 upgrades -> 9/9 bars
+export const MAX_EVOLUTION_TIER: EvolutionTier = 2; // 0 = Normal, 1 = Elite (Perak), 2 = Master
 // Bar 2: 500, Bar 3: 1500, Bar 4: 2000, Bar 5: 2500, Bar 6: 3000, Bar 7: 3500, Bar 8: 4000, Bar 9: 4500
 export const TRAINING_COSTS = [500, 1500, 2000, 2500, 3000, 3500, 4000, 4500] as const;
+
+export const EVOLUTION_META: Record<
+  EvolutionTier,
+  {
+    name: string;
+    shortLabel: string;
+    badgeBg: string;
+    badgeText: string;
+    borderColor: string;
+  }
+> = {
+  0: {
+    name: 'Normal',
+    shortLabel: '',
+    badgeBg: '',
+    badgeText: '',
+    borderColor: '#4A3F61',
+  },
+  1: {
+    name: 'Elite (Perak)',
+    shortLabel: 'ELITE',
+    badgeBg: '#E2E8F0',
+    badgeText: '#0F172A',
+    borderColor: '#CBD5E1',
+  },
+  2: {
+    name: 'Master (Merah)',
+    shortLabel: 'MASTER',
+    badgeBg: '#EF4444',
+    badgeText: '#FEF08A',
+    borderColor: '#FACC15',
+  },
+};
+
+export type StatBarSlotKind = 'empty' | 'normal' | 'gold' | 'red';
+
+/**
+ * Computes exact bar fill styling per evolution tier:
+ * - Normal (0): slots 1..9 use normal stat color
+ * - Elite (1, Perak): slot 1 is GOLD (emas), slots 2..9 use normal stat color
+ * - Master (2): slot 1 is RED (merah), slots 2..9 are GOLD (emas)
+ */
+export function getStatBarSlotStyle(
+  evolution: EvolutionTier,
+  slot: number,
+  filledBars: number,
+  normalColor: string,
+): { kind: StatBarSlotKind; background: string; borderColor: string } {
+  if (slot > filledBars) {
+    return { kind: 'empty', background: '#09090B', borderColor: '#3B334D' };
+  }
+  if (evolution === 1) {
+    if (slot === 1) {
+      return {
+        kind: 'gold',
+        background: 'linear-gradient(180deg, #FEF08A 0%, #FACC15 55%, #CA8A04 100%)',
+        borderColor: '#FEF08A',
+      };
+    }
+    return { kind: 'normal', background: normalColor, borderColor: '#3B334D' };
+  }
+  if (evolution === 2) {
+    if (slot === 1) {
+      return {
+        kind: 'red',
+        background: 'linear-gradient(180deg, #FCA5A5 0%, #EF4444 50%, #991B1B 100%)',
+        borderColor: '#FCA5A5',
+      };
+    }
+    return {
+      kind: 'gold',
+      background: 'linear-gradient(180deg, #FEF08A 0%, #FACC15 55%, #CA8A04 100%)',
+      borderColor: '#FEF08A',
+    };
+  }
+  return { kind: 'normal', background: normalColor, borderColor: '#3B334D' };
+}
+
+export function getEvolutionTier(training: AnimalTraining | undefined): EvolutionTier {
+  const raw = training?.evolution ?? 0;
+  return clamp(Math.round(raw), 0, MAX_EVOLUTION_TIER) as EvolutionTier;
+}
 
 export const SPEED_BAR_COIN_VALUE = 100;
 export const STAMINA_BAR_COIN_VALUE = 250;
@@ -118,15 +202,28 @@ function decrementTrainingStat(
 ): TrainingMap | null {
   const current = getAnimalTraining(trainingMap, animalId);
   if (current[stat] <= 0) return null;
-  const updatedAnimal: AnimalTraining = {
-    ...current,
-    [stat]: current[stat] - 1,
-  };
+  const evolution = getEvolutionTier(current);
+  const updatedAnimal: AnimalTraining =
+    evolution > 0
+      ? {
+          speed: current.speed,
+          stamina: current.stamina,
+          burst: current.burst,
+          evolution,
+          [stat]: current[stat] - 1,
+        }
+      : {
+          speed: current.speed,
+          stamina: current.stamina,
+          burst: current.burst,
+          [stat]: current[stat] - 1,
+        };
   const nextTraining: TrainingMap = { ...trainingMap };
   if (
     updatedAnimal.speed === 0 &&
     updatedAnimal.stamina === 0 &&
-    updatedAnimal.burst === 0
+    updatedAnimal.burst === 0 &&
+    evolution === 0
   ) {
     delete nextTraining[animalId];
   } else {
@@ -247,11 +344,11 @@ export function getAnimalTraining(
   id: AnimalId,
 ): AnimalTraining {
   const entry = trainingMap?.[id];
-  return {
-    speed: clamp(Math.round(entry?.speed ?? 0), 0, MAX_TRAINING_LEVEL),
-    stamina: clamp(Math.round(entry?.stamina ?? 0), 0, MAX_TRAINING_LEVEL),
-    burst: clamp(Math.round(entry?.burst ?? 0), 0, MAX_TRAINING_LEVEL),
-  };
+  const speed = clamp(Math.round(entry?.speed ?? 0), 0, MAX_TRAINING_LEVEL);
+  const stamina = clamp(Math.round(entry?.stamina ?? 0), 0, MAX_TRAINING_LEVEL);
+  const burst = clamp(Math.round(entry?.burst ?? 0), 0, MAX_TRAINING_LEVEL);
+  const evolution = getEvolutionTier(entry);
+  return evolution > 0 ? { speed, stamina, burst, evolution } : { speed, stamina, burst };
 }
 
 export function getTrainingCost(currentLevel: number): number | null {
@@ -265,36 +362,49 @@ export function getEffectiveAnimalStats(
   trackScreens: number = TRACK_SCREENS,
 ) {
   const track = getTrackConfig(trackScreens);
+  const evolution = getEvolutionTier(training);
   const speedBars = clamp(spec.stats.speed + training.speed, BASE_STAT_BARS, TOTAL_STAT_BARS);
   const staminaBars = clamp(spec.stats.stamina + training.stamina, BASE_STAT_BARS, TOTAL_STAT_BARS);
   const burstBars = clamp(spec.stats.burst + training.burst, BASE_STAT_BARS, TOTAL_STAT_BARS);
 
-  const speedRatio = speedBars / TOTAL_STAT_BARS; // exact 1/9 .. 9/9 (11.1% .. 100%)
-  const staminaRatio = staminaBars / TOTAL_STAT_BARS;
-  const burstRatio = burstBars / TOTAL_STAT_BARS;
+  // Cumulative progression across evolutions:
+  // Normal (0): 1..9 -> 11%..100%
+  // Elite  (1): 10..18 -> 111%..200%
+  // Master (2): 19..27 -> 211%..300%
+  const totalSpeedBars = evolution * TOTAL_STAT_BARS + speedBars;
+  const totalStaminaBars = evolution * TOTAL_STAT_BARS + staminaBars;
+  const totalBurstBars = evolution * TOTAL_STAT_BARS + burstBars;
 
-  const rawEndurance = track.raceDistance * staminaRatio;
+  const speedRatio = totalSpeedBars / TOTAL_STAT_BARS;
+  const staminaRatio = totalStaminaBars / TOTAL_STAT_BARS;
+  const burstRatio = totalBurstBars / TOTAL_STAT_BARS;
+
+  const rawEndurance = track.raceDistance * Math.min(1, staminaRatio);
   const minPlayableEndurance = Math.min(track.raceDistance * 0.52, 220);
-  const enduranceDistance =
-    staminaBars >= TOTAL_STAT_BARS
-      ? track.raceDistance
-      : Math.max(rawEndurance, minPlayableEndurance);
+  const neverExhausts = totalStaminaBars >= TOTAL_STAT_BARS;
+  const enduranceDistance = neverExhausts
+    ? track.raceDistance
+    : Math.max(rawEndurance, minPlayableEndurance);
 
   return {
+    evolution,
     speedBars,
     staminaBars,
     burstBars,
+    totalSpeedBars,
+    totalStaminaBars,
+    totalBurstBars,
     speedPercent: Math.round(speedRatio * 100),
     staminaPercent: Math.round(staminaRatio * 100),
     burstPercent: Math.round(burstRatio * 100),
     enduranceDistance, // (staminaBars/9) * 100% of track (with smooth playable floor on 1-2 screen sprints)
-    neverExhausts: staminaBars >= TOTAL_STAT_BARS, // 9/9 = 100% semangat hingga finish
+    neverExhausts, // >= 9 total bars (Normal 9/9, Elite, Master) = anti-loyo to finish
     baseSpeed: MAX_SPEED_AT_9_BARS * speedRatio,
     staminaMax: Math.round(40 + MAX_STAMINA_AT_9_BARS * staminaRatio),
     staminaRegen: 6 + MAX_STAMINA_REGEN_AT_9_BARS * staminaRatio,
     sprintBonus: MAX_SPRINT_BONUS_AT_9_BARS * burstRatio,
     skillBonus: MAX_SKILL_BONUS_AT_9_BARS * burstRatio,
-    skillChargeBonus: training.burst * 1.1,
+    skillChargeBonus: (evolution * MAX_TRAINING_LEVEL + training.burst) * 1.1,
   };
 }
 
@@ -303,17 +413,67 @@ export function applyTrainingUpgrade(
   trainingMap: TrainingMap,
   animalId: AnimalId,
   stat: TrainingStat,
-): { ok: boolean; coins: number; training: TrainingMap; cost: number } {
+): {
+  ok: boolean;
+  coins: number;
+  training: TrainingMap;
+  cost: number;
+  evolvedTo: EvolutionTier | null;
+} {
   const current = getAnimalTraining(trainingMap, animalId);
+  const currentEvo = getEvolutionTier(current);
   const level = current[stat];
   const cost = getTrainingCost(level);
   if (cost === null || coins < cost) {
-    return { ok: false, coins, training: trainingMap, cost: cost ?? 0 };
+    return { ok: false, coins, training: trainingMap, cost: cost ?? 0, evolvedTo: null };
   }
-  const updatedAnimal: AnimalTraining = {
-    ...current,
-    [stat]: level + 1,
-  };
+
+  const nextSpeed = stat === 'speed' ? level + 1 : current.speed;
+  const nextStamina = stat === 'stamina' ? level + 1 : current.stamina;
+  const nextBurst = stat === 'burst' ? level + 1 : current.burst;
+
+  // Automatic evolution once ALL 3 stats reach max (9/9):
+  // Normal (0) -> Elite/Perak (1) with Bar 1 Gold
+  // Elite  (1) -> Master      (2) with Bar 1 Red, Bars 2..9 Gold
+  if (
+    nextSpeed >= MAX_TRAINING_LEVEL &&
+    nextStamina >= MAX_TRAINING_LEVEL &&
+    nextBurst >= MAX_TRAINING_LEVEL &&
+    currentEvo < MAX_EVOLUTION_TIER
+  ) {
+    const evolvedTo = (currentEvo + 1) as EvolutionTier;
+    const evolvedAnimal: AnimalTraining = {
+      speed: 0,
+      stamina: 0,
+      burst: 0,
+      evolution: evolvedTo,
+    };
+    return {
+      ok: true,
+      coins: coins - cost,
+      training: {
+        ...trainingMap,
+        [animalId]: evolvedAnimal,
+      },
+      cost,
+      evolvedTo,
+    };
+  }
+
+  const updatedAnimal: AnimalTraining =
+    currentEvo > 0
+      ? {
+          speed: nextSpeed,
+          stamina: nextStamina,
+          burst: nextBurst,
+          evolution: currentEvo,
+        }
+      : {
+          speed: nextSpeed,
+          stamina: nextStamina,
+          burst: nextBurst,
+        };
+
   return {
     ok: true,
     coins: coins - cost,
@@ -322,6 +482,7 @@ export function applyTrainingUpgrade(
       [animalId]: updatedAnimal,
     },
     cost,
+    evolvedTo: null,
   };
 }
 
@@ -353,6 +514,7 @@ export interface AiTrainingStepResult {
   animalId: AnimalId | null;
   stat: TrainingStat | null;
   newBars: number;
+  evolvedTo: EvolutionTier | null;
   costOrGain: number;
   aiTraining: TrainingMap;
   aiCoins: AiCoinsMap;
@@ -367,7 +529,8 @@ const ARCHETYPE_STAT_ORDER: Record<AnimalSpec['archetype'], readonly TrainingSta
 
 /**
  * Autonomous AI training step: picks one of the 7 AI animals (never touching human Player 1)
- * and upgrades one of its bars using its own AI coins, or runs a sparring earn cycle if short on coins.
+ * and upgrades one of its bars using its own AI coins (automatically evolving to Elite/Master when all 3 stats max),
+ * or runs a sparring earn cycle if short on coins.
  */
 export function stepAutonomousAiTraining(
   aiTraining: TrainingMap,
@@ -384,53 +547,61 @@ export function stepAutonomousAiTraining(
       animalId: null,
       stat: null,
       newBars: BASE_STAT_BARS,
+      evolvedTo: null,
       costOrGain: 0,
       aiTraining,
       aiCoins,
     };
   }
 
-  // Keep AI progression competitive with human while still giving generous visible live progression
+  // Keep AI progression competitive with human across Normal -> Elite -> Master
   const humanStats = getAnimalTraining(humanTraining, playerId);
-  const humanPeakLevel = Math.max(humanStats.speed, humanStats.stamina, humanStats.burst);
-  const maxTargetLevel = Math.min(MAX_TRAINING_LEVEL, Math.max(2, humanPeakLevel + 2));
+  const humanEvo = getEvolutionTier(humanStats);
+  const humanPeakScore =
+    humanEvo * TOTAL_STAT_BARS + Math.max(humanStats.speed, humanStats.stamina, humanStats.burst);
+  const maxTargetScore = Math.min(
+    MAX_EVOLUTION_TIER * TOTAL_STAT_BARS + MAX_TRAINING_LEVEL,
+    Math.max(2, humanPeakScore + 2),
+  );
 
   type Candidate = {
     spec: AnimalSpec;
     stat: TrainingStat;
     cost: number;
-    totalLevel: number;
+    totalScore: number;
     statLevel: number;
   };
 
   const affordable: Candidate[] = [];
-  const needsCoins: Array<{ spec: AnimalSpec; totalLevel: number }> = [];
+  const needsCoins: Array<{ spec: AnimalSpec; totalScore: number }> = [];
 
   for (const spec of aiSpecs) {
     const tr = getAnimalTraining(aiTraining, spec.id);
+    const aiEvo = getEvolutionTier(tr);
     const coins = getAiCoins(aiCoins, spec.id);
-    const totalLevel = tr.speed + tr.stamina + tr.burst;
+    const totalScore = aiEvo * (TOTAL_STAT_BARS * 3) + tr.speed + tr.stamina + tr.burst;
     const prefOrder = ARCHETYPE_STAT_ORDER[spec.archetype];
     let hasRoom = false;
 
     for (const stat of prefOrder) {
       const level = tr[stat];
-      if (level >= maxTargetLevel) continue;
+      const statScore = aiEvo * TOTAL_STAT_BARS + level;
+      if (level >= MAX_TRAINING_LEVEL || statScore >= maxTargetScore) continue;
       hasRoom = true;
       const cost = getTrainingCost(level);
       if (cost !== null && coins >= cost) {
-        affordable.push({ spec, stat, cost, totalLevel, statLevel: level });
+        affordable.push({ spec, stat, cost, totalScore, statLevel: level });
       }
     }
 
     if (hasRoom) {
-      needsCoins.push({ spec, totalLevel });
+      needsCoins.push({ spec, totalScore });
     }
   }
 
   if (affordable.length > 0) {
-    // Prefer AI animals with lower total bars so all 7 AIs visibly grow together
-    affordable.sort((a, b) => a.totalLevel - b.totalLevel || a.statLevel - b.statLevel);
+    // Prefer AI animals with lower total progress so all 7 AIs visibly grow together
+    affordable.sort((a, b) => a.totalScore - b.totalScore || a.statLevel - b.statLevel);
     const poolSize = Math.min(affordable.length, 4);
     const pickIdx = Math.min(poolSize - 1, Math.floor(rng() * poolSize));
     const chosen = affordable[pickIdx];
@@ -448,6 +619,7 @@ export function stepAutonomousAiTraining(
         animalId: chosen.spec.id,
         stat: chosen.stat,
         newBars: BASE_STAT_BARS + updatedLevel,
+        evolvedTo: outcome.evolvedTo,
         costOrGain: outcome.cost,
         aiTraining: outcome.training,
         aiCoins: nextAiCoins,
@@ -457,7 +629,7 @@ export function stepAutonomousAiTraining(
 
   // If no AI can currently afford an upgrade within cap, one AI runs a sparring drill to earn +500 AI coins
   if (needsCoins.length > 0) {
-    needsCoins.sort((a, b) => a.totalLevel - b.totalLevel);
+    needsCoins.sort((a, b) => a.totalScore - b.totalScore);
     const poolSize = Math.min(needsCoins.length, 3);
     const chosen = needsCoins[Math.min(poolSize - 1, Math.floor(rng() * poolSize))];
     const gain = 500;
@@ -471,6 +643,7 @@ export function stepAutonomousAiTraining(
       animalId: chosen.spec.id,
       stat: null,
       newBars: BASE_STAT_BARS,
+      evolvedTo: null,
       costOrGain: gain,
       aiTraining,
       aiCoins: nextAiCoins,
@@ -483,6 +656,7 @@ export function stepAutonomousAiTraining(
     animalId: null,
     stat: null,
     newBars: BASE_STAT_BARS,
+    evolvedTo: null,
     costOrGain: 0,
     aiTraining,
     aiCoins,
@@ -786,12 +960,30 @@ export function summarizeLombaLeaders(
   ];
 }
 
+export const LOMBA_TROPHY_REWARDS: Record<
+  TrophyRank,
+  { coins: number; diamonds: number }
+> = {
+  1: { coins: 3000, diamonds: 3 },
+  2: { coins: 2000, diamonds: 2 },
+  3: { coins: 1000, diamonds: 1 },
+};
+
+export function getLombaTrophyReward(
+  rank: TrophyRank | null | undefined,
+): { coins: number; diamonds: number } {
+  if (!rank) return { coins: 0, diamonds: 0 };
+  return LOMBA_TROPHY_REWARDS[rank] ?? { coins: 0, diamonds: 0 };
+}
+
 export interface LombaRunOutcome {
   completedLomba: boolean;
   seriesRuns: LombaRunRecord[];
   seriesPlayerRanks: number[];
   awardedTrophy: TrophyRecord | null;
   awardedAiTrophies: TrophyRecord[];
+  lombaBonusCoins: number;
+  lombaBonusDiamonds: number;
   nextRunNumber: number;
   lombaRuns: LombaRunRecord[];
   trophies: TrophyRecord[];
@@ -800,8 +992,8 @@ export interface LombaRunOutcome {
 /**
  * Records a completed run in Lintasan Lomba (5x Lari).
  * Tracks 1st/2nd/3rd place animals per run; after Run 5/5, awards "Piala Lintasan Lomba"
- * for both Player 1 (when P1's most-frequent rank is 1..3) and AI podium leaders (Juara 1, 2, 3),
- * placing all earned P1 and AI trophies into Tab Piala.
+ * plus bonus coins & diamonds (Juara 1: 3000+3, Juara 2: 2000+2, Juara 3: 1000+1)
+ * for Player 1, and places both P1 and AI trophies into Tab Piala.
  */
 export function recordLombaRunResult(
   lombaRuns: readonly LombaRunRecord[],
@@ -836,6 +1028,8 @@ export function recordLombaRunResult(
       seriesPlayerRanks,
       awardedTrophy: null,
       awardedAiTrophies: [],
+      lombaBonusCoins: 0,
+      lombaBonusDiamonds: 0,
       nextRunNumber: seriesRuns.length + 1,
       lombaRuns: seriesRuns,
       trophies: [...trophies],
@@ -898,12 +1092,16 @@ export function recordLombaRunResult(
     newlyAwarded.push(awardedPlayerTrophy);
   }
 
+  const lombaReward = getLombaTrophyReward(awardedPlayerTrophy?.rank);
+
   return {
     completedLomba: true,
     seriesRuns,
     seriesPlayerRanks,
     awardedTrophy: awardedPlayerTrophy,
     awardedAiTrophies,
+    lombaBonusCoins: lombaReward.coins,
+    lombaBonusDiamonds: lombaReward.diamonds,
     nextRunNumber: 1,
     lombaRuns: [],
     trophies: [...trophies, ...newlyAwarded],

@@ -131,6 +131,22 @@ export function ResultModal({
                     <div className="font-display text-base sm:text-lg font-black text-white leading-tight mt-0.5">
                       {summary.awardedTrophy.trophyName}
                     </div>
+                    {(summary.lombaBonusCoins > 0 || summary.lombaBonusDiamonds > 0) && (
+                      <div
+                        data-testid="lomba-bonus-reward"
+                        className="mt-1.5 inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#18151E] border border-[#4ADE80]/80 text-[11px] sm:text-xs font-mono-num font-black"
+                      >
+                        <span className="text-[#4ADE80]">
+                          +{summary.lombaBonusCoins} Koin
+                        </span>
+                        <span aria-hidden="true" className="text-white/30">
+                          +
+                        </span>
+                        <span className="text-[#38BDF8]">
+                          💎 +{summary.lombaBonusDiamonds} Diamond
+                        </span>
+                      </div>
+                    )}
                     <div className="mt-1 flex items-center justify-center gap-1 flex-wrap">
                       {summary.cupRanksHistory.map((r, i) => (
                         <span
@@ -221,16 +237,26 @@ export function ResultModal({
             </div>
           </div>
           <div className="rounded-xl bg-[#181420] border border-[#3C334E] p-2.5 text-center">
-            <div className="text-[10px] font-bold text-[#A89BBF]">HADIAH KOIN</div>
-            <div className="font-display text-xl font-black text-[#4ADE80] font-mono-num">
-              +{summary.coinsEarned}
+            <div className="text-[10px] font-bold text-[#A89BBF]">HADIAH</div>
+            <div className="font-display text-xl font-black text-[#4ADE80] font-mono-num leading-tight">
+              +{summary.coinsEarned + summary.lombaBonusCoins}
             </div>
+            {summary.lombaBonusDiamonds > 0 && (
+              <div className="text-[10px] font-mono-num font-black text-[#38BDF8] leading-tight mt-0.5">
+                💎 +{summary.lombaBonusDiamonds}
+              </div>
+            )}
           </div>
           <div className="rounded-xl bg-[#181420] border border-[#3C334E] p-2.5 text-center">
             <div className="text-[10px] font-bold text-[#A89BBF]">TOTAL KOIN</div>
-            <div className="font-display text-xl font-black text-white font-mono-num">
+            <div className="font-display text-xl font-black text-white font-mono-num leading-tight">
               {Math.round(summary.totalCoins)}
             </div>
+            {summary.lombaBonusDiamonds > 0 && (
+              <div className="text-[10px] font-mono-num font-bold text-[#38BDF8] leading-tight mt-0.5">
+                💎 {Math.round(summary.totalDiamonds)}
+              </div>
+            )}
           </div>
         </div>
 

@@ -27,10 +27,15 @@ import {
   getAnimalTraining,
   getCupRaceNumber,
   getEffectiveAnimalStats,
+  getEvolutionTier,
   getFinishZoneMetrics,
   getLombaRunNumber,
+  getLombaTrophyReward,
+  getStatBarSlotStyle,
   getTrainingCost,
   isClosePhotoFinish,
+  LOMBA_TROPHY_REWARDS,
+  MAX_EVOLUTION_TIER,
   MAX_SPEED_AT_9_BARS,
   MAX_TRAINING_LEVEL,
   RACE_DISTANCE,
@@ -649,7 +654,7 @@ test('autonomous AI training upgrades only AI animals, persists separately, and 
   assert.equal(getAiCoins(nextCoins, 'dog'), beforeDogCoins + 500);
 });
 
-test('all 6 race modes (1, 2, 3, 4, 5, 7 screens) compute exact finish zones, physics crossings, and 9/9 endurance', () => {
+test('all 7 regular race modes (1, 2, 3, 4, 5, 7, 20 screens) compute exact finish zones, physics crossings, and 9/9 endurance', () => {
   assert.deepEqual(
     REGULAR_RACE_MODES.map((m) => [m.name, m.screens]),
     [
@@ -659,10 +664,11 @@ test('all 6 race modes (1, 2, 3, 4, 5, 7 screens) compute exact finish zones, ph
       ['Balapan Jarak Pendek 2', 4],
       ['Balapan Menengah', 5],
       ['Balapan Jarak Jauh', 7],
+      ['Balapan Sangat Panjang', 20],
     ],
   );
   assert.equal(RACE_MODES[RACE_MODES.length - 1].id, LOMBA_RACE_MODE.id);
-  assert.equal(RACE_MODES[RACE_MODES.length - 2].id, 'jarak_jauh');
+  assert.equal(RACE_MODES[RACE_MODES.length - 2].id, 'sangat_panjang');
 
   for (const mode of RACE_MODES) {
     const cfg = getTrackConfig(mode.screens);
@@ -832,6 +838,8 @@ test('Lintasan Lomba 5x lari tracks Juara 1/2/3 animal tallies, awards Piala Lin
       assert.ok(out.awardedTrophy);
       assert.equal(out.awardedTrophy.trophyName, 'Piala Lintasan Lomba');
       assert.equal(out.awardedTrophy.rank, 3);
+      assert.equal(out.lombaBonusCoins, 1000);
+      assert.equal(out.lombaBonusDiamonds, 1);
       assert.equal(out.awardedTrophy.isAi, false);
       assert.equal(out.awardedTrophy.raceModeId, 'lomba');
       assert.equal(out.awardedAiTrophies.length, 2, 'AI podium leaders (Anjing J1 & Kucing J2) must also receive trophies');
@@ -936,5 +944,259 @@ test('Home & Settings screen values (playerName, brightness, volume) sanitize an
     }
   }
 });
+
+test('winning Lomba 5x lari awards exact bonus coins + diamonds (J1: 3000+3, J2: 2000+2, J3: 1000+1)', () => {
+  assert.deepEqual(LOMBA_TROPHY_REWARDS[1], { coins: 3000, diamonds: 3 });
+  assert.deepEqual(LOMBA_TROPHY_REWARDS[2], { coins: 2000, diamonds: 2 });
+  assert.deepEqual(LOMBA_TROPHY_REWARDS[3], { coins: 1000, diamonds: 1 });
+  assert.deepEqual(getLombaTrophyReward(null), { coins: 0, diamonds: 0 });
+
+  const simulateSeries = (p1RankEachRun: number) => {
+    let runs: ReturnType<typeof recordLombaRunResult>['lombaRuns'] = [];
+    let trophies: ReturnType<typeof recordLombaRunResult>['trophies'] = [];
+    let lastOut!: ReturnType<typeof recordLombaRunResult>;
+    for (let i = 0; i < 5; i++) {
+      const standings =
+        p1RankEachRun === 1
+          ? [
+              { id: 'rabbit' as const, rank: 1 },
+              { id: 'dog' as const, rank: 2 },
+              { id: 'cat' as const, rank: 3 },
+            ]
+          : p1RankEachRun === 2
+            ? [
+                { id: 'dog' as const, rank: 1 },
+                { id: 'rabbit' as const, rank: 2 },
+                { id: 'cat' as const, rank: 3 },
+              ]
+            : p1RankEachRun === 3
+              ? [
+                  { id: 'dog' as const, rank: 1 },
+                  { id: 'cat' as const, rank: 2 },
+                  { id: 'rabbit' as const, rank: 3 },
+                ]
+              : [
+                  { id: 'dog' as const, rank: 1 },
+                  { id: 'cat' as const, rank: 2 },
+                  { id: 'hamster' as const, rank: 3 },
+                  { id: 'rabbit' as const, rank: 5 },
+                ];
+      lastOut = recordLombaRunResult(runs, trophies, standings, 'rabbit', 9000 + i);
+      runs = lastOut.lombaRuns;
+      trophies = lastOut.trophies;
+      if (i < 4) {
+        assert.equal(lastOut.lombaBonusCoins, 0);
+        assert.equal(lastOut.lombaBonusDiamonds, 0);
+      }
+    }
+    return lastOut;
+  };
+
+  const win1 = simulateSeries(1);
+  assert.equal(win1.awardedTrophy?.rank, 1);
+  assert.equal(win1.lombaBonusCoins, 3000);
+  assert.equal(win1.lombaBonusDiamonds, 3);
+
+  const win2 = simulateSeries(2);
+  assert.equal(win2.awardedTrophy?.rank, 2);
+  assert.equal(win2.lombaBonusCoins, 2000);
+  assert.equal(win2.lombaBonusDiamonds, 2);
+
+  const win3 = simulateSeries(3);
+  assert.equal(win3.awardedTrophy?.rank, 3);
+  assert.equal(win3.lombaBonusCoins, 1000);
+  assert.equal(win3.lombaBonusDiamonds, 1);
+
+  const noTrophy = simulateSeries(5);
+  assert.equal(noTrophy.awardedTrophy, null);
+  assert.equal(noTrophy.lombaBonusCoins, 0);
+  assert.equal(noTrophy.lombaBonusDiamonds, 0);
+});
+
+test('20-screen track, v3 full data wipe, and Elite (Perak/Gold Bar 1) -> Master (Red Bar 1 + Gold Bars 2..9) evolution for Human & AI', () => {
+  // 1. 20-screen Balapan Sangat Panjang geometry
+  const cfg20 = getTrackConfig(20);
+  assert.equal(cfg20.worldLength, 20000);
+  assert.equal(cfg20.finishLineX, 19500);
+  assert.equal(cfg20.finishRunoffWidth, 500);
+  assert.equal(cfg20.cameraMaxX, 19000);
+  assert.equal(cfg20.raceDistance, 19500 - START_LINE_X);
+
+  // 2. Legacy v2 wipe on loadProgress resets all records/bars cleanly under v3
+  assert.equal(STORAGE_KEY, 'derby_hewan_5layar_v3');
+  assert.ok(LEGACY_STORAGE_KEYS.includes('derby_hewan_5layar_v2'));
+  const store = new Map<string, string>();
+  const mockWindow = {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    },
+  };
+  const prevWindow = (globalThis as unknown as { window?: unknown }).window;
+  (globalThis as unknown as { window: unknown }).window = mockWindow;
+  try {
+    store.set(
+      'derby_hewan_5layar_v2',
+      JSON.stringify({
+        coins: 99999,
+        diamonds: 50,
+        wins: 25,
+        training: { rabbit: { speed: 8, stamina: 8, burst: 8 } },
+        trophies: [{ id: 'old', rank: 1, raceModeId: 'lomba', trophyName: 'Piala', animalId: 'rabbit', ranksHistory: [1], earnedAt: 1 }],
+      }),
+    );
+    const fresh = loadProgress();
+    assert.equal(store.has('derby_hewan_5layar_v2'), false);
+    assert.equal(fresh.coins, 1000);
+    assert.equal(fresh.diamonds, 0);
+    assert.equal(fresh.wins, 0);
+    assert.deepEqual(fresh.training, {});
+    assert.deepEqual(fresh.aiTraining, {});
+    assert.deepEqual(fresh.trophies, []);
+    assert.deepEqual(fresh.lombaRuns, []);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as unknown as { window?: unknown }).window;
+    } else {
+      (globalThis as unknown as { window: unknown }).window = prevWindow;
+    }
+  }
+
+  // 3. Human auto-evolution: Normal 9/9 all 3 stats -> Elite (Perak, evolution 1) at Bar 1 Gold, then trains Bars 2..9
+  assert.equal(MAX_EVOLUTION_TIER, 2);
+  let coins = 1_000_000;
+  let training: Record<string, { speed: number; stamina: number; burst: number; evolution?: 0 | 1 | 2 }> = {
+    rabbit: { speed: 8, stamina: 8, burst: 7 }, // 9/9 speed, 9/9 stamina, 8/9 burst
+  };
+  const normalMaxSpeed = getEffectiveAnimalStats(ANIMAL_BY_ID.rabbit, {
+    speed: 8,
+    stamina: 8,
+    burst: 8,
+  }).baseSpeed;
+  assert.equal(normalMaxSpeed, MAX_SPEED_AT_9_BARS); // 450 m/d (100%)
+
+  const evo1 = applyTrainingUpgrade(coins, training, 'rabbit', 'burst');
+  assert.equal(evo1.ok, true);
+  assert.equal(evo1.evolvedTo, 1);
+  coins = evo1.coins;
+  training = evo1.training;
+
+  const afterEvo1 = getAnimalTraining(training, 'rabbit');
+  assert.equal(getEvolutionTier(afterEvo1), 1);
+  assert.equal(afterEvo1.speed, 0); // Bar 1 is filled (Gold), training starts adding Bar 2
+  assert.equal(afterEvo1.stamina, 0);
+  assert.equal(afterEvo1.burst, 0);
+
+  // Elite bar styles: Bar 1 = gold, Bars 2..9 = normal stat color when filled
+  assert.equal(getStatBarSlotStyle(1, 1, 1, '#3B82F6').kind, 'gold');
+  assert.equal(getStatBarSlotStyle(1, 2, 1, '#3B82F6').kind, 'empty');
+  assert.equal(getStatBarSlotStyle(1, 2, 4, '#3B82F6').kind, 'normal');
+  assert.equal(getStatBarSlotStyle(1, 9, 9, '#3B82F6').kind, 'normal');
+
+  // Cannot sell Bar 1 while at Elite 1/9, and training adds Bar 2 up to Bar 9
+  assert.equal(exchangeSpeedBarForCoins(coins, training, 'rabbit').ok, false);
+  const eliteBar2 = applyTrainingUpgrade(coins, training, 'rabbit', 'speed');
+  assert.equal(eliteBar2.ok, true);
+  assert.equal(eliteBar2.evolvedTo, null);
+  assert.equal(getAnimalTraining(eliteBar2.training, 'rabbit').speed, 1); // Now 2/9 in Elite!
+  assert.equal(getEvolutionTier(getAnimalTraining(eliteBar2.training, 'rabbit')), 1);
+
+  // Selling a trained bar (Bar 2 -> Bar 1) preserves Elite evolution tier
+  const soldInElite = exchangeSpeedBarForCoins(eliteBar2.coins, eliteBar2.training, 'rabbit');
+  assert.equal(soldInElite.ok, true);
+  assert.equal(getEvolutionTier(getAnimalTraining(soldInElite.training, 'rabbit')), 1);
+  assert.equal(getAnimalTraining(soldInElite.training, 'rabbit').speed, 0);
+
+  // Elite Bar 1 speed (111%) > Normal 9/9 speed (100%), and Elite 9/9 = 200%
+  const eliteBar1Stats = getEffectiveAnimalStats(ANIMAL_BY_ID.rabbit, afterEvo1);
+  assert.equal(eliteBar1Stats.speedPercent, 111);
+  assert.ok(eliteBar1Stats.baseSpeed > normalMaxSpeed);
+  assert.equal(eliteBar1Stats.neverExhausts, true);
+
+  // Train all 3 stats in Elite from Bar 2 through Bar 9 -> auto-evolves to Master (evolution 2)
+  let evo2Result: ReturnType<typeof applyTrainingUpgrade> | null = null;
+  coins = 1_000_000;
+  for (const stat of ['speed', 'stamina', 'burst'] as const) {
+    for (let step = 0; step < MAX_TRAINING_LEVEL; step++) {
+      const r = applyTrainingUpgrade(coins, training, 'rabbit', stat);
+      assert.equal(r.ok, true);
+      coins = r.coins;
+      training = r.training;
+      if (r.evolvedTo !== null) evo2Result = r;
+    }
+  }
+  assert.ok(evo2Result);
+  assert.equal(evo2Result.evolvedTo, 2);
+  const afterEvo2 = getAnimalTraining(training, 'rabbit');
+  assert.equal(getEvolutionTier(afterEvo2), 2);
+  assert.equal(afterEvo2.speed, 0); // Bar 1 Red, ready to train Bar 2..9 Gold
+
+  // Master bar styles: Bar 1 = red, Bars 2..9 = gold when filled
+  assert.equal(getStatBarSlotStyle(2, 1, 1, '#3B82F6').kind, 'red');
+  assert.equal(getStatBarSlotStyle(2, 2, 1, '#3B82F6').kind, 'empty');
+  assert.equal(getStatBarSlotStyle(2, 2, 5, '#3B82F6').kind, 'gold');
+  assert.equal(getStatBarSlotStyle(2, 9, 9, '#3B82F6').kind, 'gold');
+
+  // Train Master Bar 2..9 -> continuously increasing speed up to 300% (1350 m/d)
+  let prevSpeed = getEffectiveAnimalStats(ANIMAL_BY_ID.rabbit, afterEvo2).baseSpeed;
+  assert.equal(getEffectiveAnimalStats(ANIMAL_BY_ID.rabbit, afterEvo2).speedPercent, 211);
+  for (let step = 0; step < MAX_TRAINING_LEVEL; step++) {
+    const r = applyTrainingUpgrade(coins, training, 'rabbit', 'speed');
+    assert.equal(r.ok, true);
+    assert.equal(r.evolvedTo, null); // stays Master while filling bars 2..9
+    coins = r.coins;
+    training = r.training;
+    const curSpeed = getEffectiveAnimalStats(
+      ANIMAL_BY_ID.rabbit,
+      getAnimalTraining(training, 'rabbit'),
+    ).baseSpeed;
+    assert.ok(curSpeed > prevSpeed, 'Master speed must strictly increase with every bar 2..9');
+    prevSpeed = curSpeed;
+  }
+  assert.equal(
+    getEffectiveAnimalStats(ANIMAL_BY_ID.rabbit, getAnimalTraining(training, 'rabbit')).speedPercent,
+    300,
+  );
+  // Cannot train past 9/9 in Master
+  assert.equal(applyTrainingUpgrade(coins, training, 'rabbit', 'speed').ok, false);
+
+  // 4. Autonomous AI also evolves to Elite (Perak) when its 3 stats max
+  const aiRes = stepAutonomousAiTraining(
+    { dog: { speed: 8, stamina: 8, burst: 7 } },
+    { dog: 10000 },
+    'rabbit',
+    { rabbit: { speed: 8, stamina: 8, burst: 8, evolution: 1 } },
+    () => 0,
+  );
+  // Dog or another AI may be picked; verify direct AI evolution on dog when all other AIs are ahead
+  const allOthersMaster = {
+    cat: { speed: 8, stamina: 8, burst: 8, evolution: 2 as const },
+    hamster: { speed: 8, stamina: 8, burst: 8, evolution: 2 as const },
+    turtle: { speed: 8, stamina: 8, burst: 8, evolution: 2 as const },
+    ostrich: { speed: 8, stamina: 8, burst: 8, evolution: 2 as const },
+    penguin: { speed: 8, stamina: 8, burst: 8, evolution: 2 as const },
+    sloth: { speed: 8, stamina: 8, burst: 8, evolution: 2 as const },
+    dog: { speed: 8, stamina: 8, burst: 7 },
+  };
+  const aiEvoStep = stepAutonomousAiTraining(
+    allOthersMaster,
+    { dog: 10000 },
+    'rabbit',
+    { rabbit: { speed: 8, stamina: 8, burst: 8, evolution: 2 } },
+    () => 0,
+  );
+  assert.equal(aiEvoStep.changed, true);
+  assert.equal(aiEvoStep.animalId, 'dog');
+  assert.equal(aiEvoStep.evolvedTo, 1);
+  assert.equal(getEvolutionTier(getAnimalTraining(aiEvoStep.aiTraining, 'dog')), 1);
+  assert.ok(aiRes.changed);
+});
+
+
 
 

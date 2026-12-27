@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LogOut, Play, RotateCcw, Settings, User } from 'lucide-react';
+import { Info, LogOut, Phone, Play, RotateCcw, Settings, User, X } from 'lucide-react';
 import stadiumBg from '../assets/images/home_stadium_bg_1798367251299.jpg';
 
 interface HomeScreenProps {
@@ -16,6 +16,7 @@ export function HomeScreen({
   onOpenSettings,
 }: HomeScreenProps) {
   const [exitState, setExitState] = useState<'none' | 'confirm' | 'exited'>('none');
+  const [showAbout, setShowAbout] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
 
   if (exitState === 'exited') {
@@ -162,14 +163,14 @@ export function HomeScreen({
         </div>
       </div>
 
-      {/* Bottom Action Menu: PLAY, SETTINGS, EXIT */}
-      <div className="relative z-10 w-full max-w-xs mx-auto px-4 pb-2 sm:pb-6 flex flex-col gap-3">
+      {/* Bottom Action Menu: PLAY, SETTINGS, ABOUT, EXIT */}
+      <div className="relative z-10 w-full max-w-xs mx-auto px-4 pb-2 sm:pb-6 flex flex-col gap-2.5">
         <button
           type="button"
           data-start="true"
           data-testid="home-play-btn"
           onClick={onPlay}
-          className="w-full h-14 px-6 rounded-2xl bg-[#E11D48] hover:bg-[#F43F5E] active:translate-y-0.5 text-white font-display text-lg sm:text-xl font-black tracking-wider border-[3px] border-[#18151E] shadow-[0_5px_0_#18151E] flex items-center justify-center gap-2.5 transition-transform cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FACC15]"
+          className="w-full h-13 sm:h-14 px-6 rounded-2xl bg-[#E11D48] hover:bg-[#F43F5E] active:translate-y-0.5 text-white font-display text-lg sm:text-xl font-black tracking-wider border-[3px] border-[#18151E] shadow-[0_5px_0_#18151E] flex items-center justify-center gap-2.5 transition-transform cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FACC15]"
         >
           <Play className="w-6 h-6 fill-current shrink-0" />
           <span>PLAY</span>
@@ -179,7 +180,7 @@ export function HomeScreen({
           type="button"
           data-testid="home-settings-btn"
           onClick={onOpenSettings}
-          className="w-full h-12 px-6 rounded-2xl bg-[#FACC15] hover:bg-[#FDE047] active:translate-y-0.5 text-[#18151E] font-display text-base sm:text-lg font-black tracking-wide border-[3px] border-[#18151E] shadow-[0_4px_0_#18151E] flex items-center justify-center gap-2 transition-transform cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          className="w-full h-11 sm:h-12 px-6 rounded-2xl bg-[#FACC15] hover:bg-[#FDE047] active:translate-y-0.5 text-[#18151E] font-display text-base sm:text-lg font-black tracking-wide border-[3px] border-[#18151E] shadow-[0_4px_0_#18151E] flex items-center justify-center gap-2 transition-transform cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         >
           <Settings className="w-5 h-5 shrink-0" />
           <span>SETTINGS</span>
@@ -187,14 +188,95 @@ export function HomeScreen({
 
         <button
           type="button"
+          data-testid="home-about-btn"
+          onClick={() => setShowAbout(true)}
+          className="w-full h-11 sm:h-12 px-6 rounded-2xl bg-[#2A9D8F] hover:bg-[#34B3A4] active:translate-y-0.5 text-white font-display text-base sm:text-lg font-black tracking-wide border-[3px] border-[#18151E] shadow-[0_4px_0_#18151E] flex items-center justify-center gap-2 transition-transform cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FACC15]"
+        >
+          <Info className="w-5 h-5 shrink-0" />
+          <span>ABOUT</span>
+        </button>
+
+        <button
+          type="button"
           data-testid="home-exit-btn"
           onClick={() => setExitState('confirm')}
-          className="w-full h-12 px-6 rounded-2xl bg-[#221D2B]/95 hover:bg-[#342B44] active:translate-y-0.5 text-white font-display text-base sm:text-lg font-extrabold tracking-wide border-[3px] border-[#18151E] shadow-[0_4px_0_#18151E] flex items-center justify-center gap-2 transition-transform cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FACC15]"
+          className="w-full h-11 sm:h-12 px-6 rounded-2xl bg-[#221D2B]/95 hover:bg-[#342B44] active:translate-y-0.5 text-white font-display text-base sm:text-lg font-extrabold tracking-wide border-[3px] border-[#18151E] shadow-[0_4px_0_#18151E] flex items-center justify-center gap-2 transition-transform cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FACC15]"
         >
           <LogOut className="w-5 h-5 text-[#FDA4AF] shrink-0" />
           <span>EXIT</span>
         </button>
       </div>
+
+      {/* About Game Dialog */}
+      {showAbout && (
+        <div
+          data-testid="home-about-modal"
+          onClick={() => setShowAbout(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#14111A]/82"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Tentang Game Balapan Hewan"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xs rounded-2xl bg-[#221D2B] border-[3px] border-[#FACC15] p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Info className="w-5 h-5 text-[#FACC15] shrink-0" />
+                <h2 className="font-display text-lg font-black text-white">
+                  ABOUT GAME
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup About"
+                onClick={() => setShowAbout(false)}
+                className="w-8 h-8 rounded-lg bg-[#312A3E] hover:bg-[#3F3650] text-[#E2D9F0] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="mt-2.5 text-xs font-semibold text-[#D5CBE6] leading-relaxed">
+              <span className="text-white font-extrabold">Balapan Hewan</span> adalah game balapan 8 hewan (1 Manusia vs 7 AI) lengkap dengan pelatihan hewan, market, berbagai lintasan balapan, serta lomba 5x lari berhadiah piala.
+            </p>
+
+            <div className="mt-3.5 rounded-xl bg-[#181420] border border-[#3C334E] p-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-[#A89BBF]">Versi</span>
+                <span className="font-mono-num font-black text-[#FACC15]">
+                  Versi 1.0
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2">
+                <span className="font-semibold text-[#A89BBF]">Pembuat</span>
+                <span className="font-display font-black text-white">
+                  Pancha P
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2">
+                <span className="inline-flex items-center gap-1 font-semibold text-[#A89BBF]">
+                  <Phone className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
+                  <span>Hubungi</span>
+                </span>
+                <span className="font-mono-num font-black text-[#4ADE80]">
+                  089512249803
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              data-testid="about-close-btn"
+              onClick={() => setShowAbout(false)}
+              className="mt-4 w-full py-2.5 px-4 rounded-xl bg-[#FACC15] hover:bg-[#FDE047] text-[#18151E] font-display text-sm font-black border-2 border-[#18151E] shadow-[0_3px_0_#18151E] cursor-pointer whitespace-nowrap"
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Exit Confirmation Dialog */}
       {exitState === 'confirm' && (

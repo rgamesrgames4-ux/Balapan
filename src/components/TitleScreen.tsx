@@ -1,7 +1,13 @@
 import { Dumbbell, Home, Play, User } from 'lucide-react';
 import { ANIMALS, ANIMAL_BY_ID } from '../game/animals';
-import { getAnimalTraining, TOTAL_STAT_BARS } from '../game/rules';
-import type { AnimalId, TrainingMap } from '../game/types';
+import {
+  EVOLUTION_META,
+  getAnimalTraining,
+  getEvolutionTier,
+  getStatBarSlotStyle,
+  TOTAL_STAT_BARS,
+} from '../game/rules';
+import type { AnimalId, EvolutionTier, TrainingMap } from '../game/types';
 import { AnimalAvatarSvg } from './AnimalAvatarSvg';
 
 interface TitleScreenProps {
@@ -12,6 +18,7 @@ interface TitleScreenProps {
   diamonds: number;
   wins: number;
   training: TrainingMap;
+  aiTraining: TrainingMap;
   onSelectAnimal: (id: AnimalId) => void;
   onStartRace: () => void;
   onOpenTraining: () => void;
@@ -23,25 +30,32 @@ const BAR_SLOTS = Array.from({ length: TOTAL_STAT_BARS }, (_, i) => i + 1);
 function StatDots({
   baseValue,
   bonusValue,
+  evolution,
   color,
 }: {
   baseValue: number;
   bonusValue: number;
+  evolution: EvolutionTier;
   color: string;
 }) {
   const filled = Math.min(TOTAL_STAT_BARS, baseValue + bonusValue);
   return (
     <div className="flex items-center gap-1.5">
       <div className="flex items-center gap-1" aria-hidden="true">
-        {BAR_SLOTS.map((n) => (
-          <span
-            key={n}
-            className="h-2.5 w-3 sm:w-3.5 rounded-[2px] border border-[#3B334D]"
-            style={{
-              backgroundColor: n <= filled ? color : '#09090B',
-            }}
-          />
-        ))}
+        {BAR_SLOTS.map((n) => {
+          const slotStyle = getStatBarSlotStyle(evolution, n, filled, color);
+          return (
+            <span
+              key={n}
+              data-bar-kind={slotStyle.kind}
+              className="h-2.5 w-3 sm:w-3.5 rounded-[2px] border"
+              style={{
+                background: slotStyle.background,
+                borderColor: slotStyle.borderColor,
+              }}
+            />
+          );
+        })}
       </div>
       <span className="font-mono-num text-[10px] font-black text-[#C4B8D9] w-6 text-right">
         {filled}/{TOTAL_STAT_BARS}
@@ -58,6 +72,7 @@ export function TitleScreen({
   diamonds,
   wins,
   training,
+  aiTraining,
   onSelectAnimal,
   onStartRace,
   onOpenTraining,
@@ -65,6 +80,8 @@ export function TitleScreen({
 }: TitleScreenProps) {
   const selected = ANIMAL_BY_ID[selectedAnimalId];
   const selectedTraining = getAnimalTraining(training, selectedAnimalId);
+  const selectedEvo = getEvolutionTier(selectedTraining);
+  const selectedEvoMeta = EVOLUTION_META[selectedEvo];
 
   return (
     <div
@@ -214,7 +231,9 @@ export function TitleScreen({
           >
             {ANIMALS.map((animal) => {
               const isSelected = animal.id === selectedAnimalId;
-              const animalTr = getAnimalTraining(training, animal.id);
+              const animalTr = getAnimalTraining(isSelected ? training : aiTraining, animal.id);
+              const evo = getEvolutionTier(animalTr);
+              const evoMeta = EVOLUTION_META[evo];
               const totalLv = animalTr.speed + animalTr.stamina + animalTr.burst;
               return (
                 <button
@@ -227,14 +246,30 @@ export function TitleScreen({
                   className={`relative flex flex-col items-center justify-center min-h-[70px] sm:min-h-[104px] p-1.5 sm:p-2.5 rounded-xl border-2 text-center transition-transform duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FACC15] ${
                     isSelected
                       ? 'bg-[#38284D] border-[#FACC15] scale-[1.02]'
-                      : 'bg-[#191521] border-[#352E44] hover:border-[#6E6089]'
+                      : evo === 2
+                        ? 'bg-[#2C1821] border-[#EF4444]/80 hover:border-[#FACC15]'
+                        : evo === 1
+                          ? 'bg-[#252C3B] border-[#CBD5E1]/80 hover:border-white'
+                          : 'bg-[#191521] border-[#352E44] hover:border-[#6E6089]'
                   }`}
                 >
-                  {/* Top-left Training Level Indicator when trained */}
-                  {totalLv > 0 && (
-                    <span className="absolute top-1 left-1 px-1 py-0.5 rounded text-[9px] font-black leading-none bg-[#FACC15] text-[#18151E] border border-[#18151E] font-mono-num">
-                      +{totalLv}
+                  {/* Top-left Evolution Badge OR Training Level Indicator */}
+                  {evo > 0 ? (
+                    <span
+                      className="absolute top-1 left-1 px-1 py-0.5 rounded text-[8.5px] font-black leading-none border border-[#18151E]"
+                      style={{
+                        backgroundColor: evoMeta.badgeBg,
+                        color: evoMeta.badgeText,
+                      }}
+                    >
+                      {evoMeta.shortLabel}
                     </span>
+                  ) : (
+                    totalLv > 0 && (
+                      <span className="absolute top-1 left-1 px-1 py-0.5 rounded text-[9px] font-black leading-none bg-[#FACC15] text-[#18151E] border border-[#18151E] font-mono-num">
+                        +{totalLv}
+                      </span>
+                    )
                   )}
 
                   {/* Top-right Role Tag (P1 vs AI) */}
@@ -252,6 +287,7 @@ export function TitleScreen({
                     id={animal.id}
                     lane={animal.lane}
                     laneColor={animal.laneColor}
+                    evolution={evo}
                     size={36}
                   />
 
@@ -259,7 +295,7 @@ export function TitleScreen({
                     {animal.shortName}
                   </span>
                   <span className="hidden sm:block text-[11px] font-semibold text-[#C4B8D9] whitespace-nowrap">
-                    {animal.archetypeLabel}
+                    {evo > 0 ? evoMeta.name : animal.archetypeLabel}
                   </span>
                 </button>
               );
@@ -275,11 +311,23 @@ export function TitleScreen({
                 id={selected.id}
                 lane={selected.lane}
                 laneColor={selected.laneColor}
+                evolution={selectedEvo}
                 size={48}
               />
               <div className="min-w-0">
-                <div className="text-[11px] font-extrabold text-[#EC4899]">
-                  PLAYER 1 (MANUSIA) · JALUR {selected.lane}
+                <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-extrabold text-[#EC4899]">
+                  <span>PLAYER 1 (MANUSIA) · JALUR {selected.lane}</span>
+                  {selectedEvo > 0 && (
+                    <span
+                      className="px-1.5 py-0.5 rounded text-[9.5px] font-black leading-none border border-[#18151E]"
+                      style={{
+                        backgroundColor: selectedEvoMeta.badgeBg,
+                        color: selectedEvoMeta.badgeText,
+                      }}
+                    >
+                      {selectedEvoMeta.name.toUpperCase()}
+                    </span>
+                  )}
                 </div>
                 <h3 className="font-display text-lg sm:text-2xl font-black text-white leading-tight truncate">
                   {selected.name}
@@ -290,13 +338,14 @@ export function TitleScreen({
               </div>
             </div>
 
-            {/* Stat Bars with Training Bonus */}
+            {/* Stat Bars with Training Bonus & Evolution Bar Colors */}
             <div className="mt-2 sm:mt-4 space-y-1.5 sm:space-y-2 text-[11px] sm:text-xs font-bold text-[#E2D9F0]">
               <div className="flex items-center justify-between gap-2">
                 <span>Kecepatan</span>
                 <StatDots
                   baseValue={selected.stats.speed}
                   bonusValue={selectedTraining.speed}
+                  evolution={selectedEvo}
                   color="#3B82F6"
                 />
               </div>
@@ -305,6 +354,7 @@ export function TitleScreen({
                 <StatDots
                   baseValue={selected.stats.stamina}
                   bonusValue={selectedTraining.stamina}
+                  evolution={selectedEvo}
                   color="#22C55E"
                 />
               </div>
@@ -313,6 +363,7 @@ export function TitleScreen({
                 <StatDots
                   baseValue={selected.stats.burst}
                   bonusValue={selectedTraining.burst}
+                  evolution={selectedEvo}
                   color="#FACC15"
                 />
               </div>

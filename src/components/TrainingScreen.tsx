@@ -15,9 +15,12 @@ import { ANIMAL_BY_ID, ANIMALS } from '../game/animals';
 import {
   type AiTrainingStepResult,
   BASE_STAT_BARS,
+  EVOLUTION_META,
   getAiCoins,
   getAnimalTraining,
   getEffectiveAnimalStats,
+  getEvolutionTier,
+  getStatBarSlotStyle,
   getTrainingCost,
   TOTAL_STAT_BARS,
 } from '../game/rules';
@@ -25,6 +28,7 @@ import type {
   AiCoinsMap,
   AnimalId,
   DopingDuration,
+  EvolutionTier,
   TrainingMap,
   TrainingStat,
 } from '../game/types';
@@ -38,7 +42,10 @@ interface TrainingScreenProps {
   aiTraining: TrainingMap;
   aiCoins: AiCoinsMap;
   equippedDoping: DopingDuration | null;
-  onTrain: (animalId: AnimalId, stat: TrainingStat) => boolean;
+  onTrain: (
+    animalId: AnimalId,
+    stat: TrainingStat,
+  ) => { ok: boolean; evolvedTo: EvolutionTier | null };
   onStepAiTraining: () => AiTrainingStepResult;
   onOpenMarket: () => void;
   onBack: () => void;
@@ -84,6 +91,8 @@ export function TrainingScreen({
   const animal = ANIMAL_BY_ID[selectedAnimalId];
   const aiAnimals = ANIMALS.filter((a) => a.id !== selectedAnimalId);
   const levels = getAnimalTraining(training, selectedAnimalId);
+  const p1Evo = getEvolutionTier(levels);
+  const p1EvoMeta = EVOLUTION_META[p1Evo];
   const effective = getEffectiveAnimalStats(animal, levels);
 
   const [activePanel, setActivePanel] = useState<'human' | 'ai'>('human');
@@ -116,12 +125,15 @@ export function TrainingScreen({
       if (!res.changed || !res.animalId) return;
       const aiSpec = ANIMAL_BY_ID[res.animalId];
       if (res.action === 'upgrade' && res.stat) {
+        const aiLabel = res.evolvedTo
+          ? `✨ ${aiSpec.name} (AI) BEREVOLUSI ke ${EVOLUTION_META[res.evolvedTo].name}!`
+          : `${aiSpec.name} (AI) melatih ${STAT_META[res.stat].label} → ${res.newBars}/${TOTAL_STAT_BARS} bar!`;
         setLastAiActivity({
           animalId: res.animalId,
           stat: res.stat,
           newBars: res.newBars,
           action: 'upgrade',
-          label: `${aiSpec.name} (AI) melatih ${STAT_META[res.stat].label} → ${res.newBars}/${TOTAL_STAT_BARS} bar!`,
+          label: aiLabel,
           tick: Date.now(),
         });
       } else if (res.action === 'earn') {
@@ -205,14 +217,26 @@ export function TrainingScreen({
   ];
 
   const handleDrillClick = (drill: DrillConfig) => {
-    const ok = onTrain(selectedAnimalId, drill.stat);
-    if (ok) {
-      const nextBars = BASE_STAT_BARS + levels[drill.stat] + 1;
-      setLastTrained({
-        stat: drill.stat,
-        label: `${animal.name} naik ${drill.title.split('· ')[1]} ke ${nextBars}/${TOTAL_STAT_BARS} bar!`,
-        tick: Date.now(),
-      });
+    const res = onTrain(selectedAnimalId, drill.stat);
+    if (res.ok) {
+      if (res.evolvedTo) {
+        const evoName = EVOLUTION_META[res.evolvedTo].name;
+        setLastTrained({
+          stat: drill.stat,
+          label:
+            res.evolvedTo === 2
+              ? `🔥 ${animal.name} BEREVOLUSI ke ${evoName}! Bar 1 Merah + Emas!`
+              : `✨ ${animal.name} BEREVOLUSI ke ${evoName}! Bar 1 Emas!`,
+          tick: Date.now(),
+        });
+      } else {
+        const nextBars = BASE_STAT_BARS + levels[drill.stat] + 1;
+        setLastTrained({
+          stat: drill.stat,
+          label: `${animal.name} naik ${drill.title.split('· ')[1]} ke ${nextBars}/${TOTAL_STAT_BARS} bar!`,
+          tick: Date.now(),
+        });
+      }
     }
   };
 
@@ -354,7 +378,10 @@ export function TrainingScreen({
           aria-label="Panel Pelatihan Hewan Manusia"
           className="w-full shrink-0 snap-center overflow-y-auto pr-0.5 pb-2 flex flex-col gap-2.5 sm:gap-3"
         >
-          <div className="rounded-2xl bg-[#221D2B] border-[3px] border-[#4A3F61] p-3 sm:p-4 flex items-center justify-between gap-3">
+          <div
+            className="rounded-2xl bg-[#221D2B] border-[3px] p-3 sm:p-4 flex items-center justify-between gap-3"
+            style={{ borderColor: p1EvoMeta.borderColor }}
+          >
             <div className="flex items-center gap-3 min-w-0">
               <div
                 key={lastTrained?.tick ?? 0}
@@ -365,11 +392,24 @@ export function TrainingScreen({
                   lane={animal.lane}
                   laneColor={animal.laneColor}
                   size={50}
+                  evolution={p1Evo}
                 />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-extrabold text-[#EC4899]">
                   <span>PLAYER 1 · JALUR {animal.lane}</span>
+                  {p1Evo > 0 && (
+                    <span
+                      data-testid="p1-evolution-badge"
+                      className="px-1.5 py-0.5 rounded text-[9px] font-black leading-none border border-[#18151E]"
+                      style={{
+                        backgroundColor: p1EvoMeta.badgeBg,
+                        color: p1EvoMeta.badgeText,
+                      }}
+                    >
+                      {p1Evo === 1 ? 'ELITE · PERAK' : 'MASTER'}
+                    </span>
+                  )}
                   {diamonds > 0 && (
                     <span className="text-[#38BDF8] font-mono-num">
                       · {Math.round(diamonds)} 💎
@@ -387,13 +427,19 @@ export function TrainingScreen({
                 <p className="text-[11px] sm:text-xs font-semibold text-[#C4B8D9] truncate">
                   {lastTrained
                     ? lastTrained.label
-                    : `Jurus: ${animal.skillName} · ${animal.archetypeLabel}`}
+                    : p1Evo === 0
+                      ? 'Maks semua 9/9 → Evolusi Elite (Perak)'
+                      : p1Evo === 1
+                        ? 'Elite Perak · Maks semua 9/9 → Evolusi Master'
+                        : 'Master · Bar Merah + Emas, kecepatan terus naik!'}
                 </p>
               </div>
             </div>
 
             <div className="text-right shrink-0">
-              <div className="text-[10px] font-bold text-[#A89BBF]">TOTAL BAR</div>
+              <div className="text-[10px] font-bold text-[#A89BBF]">
+                {p1Evo > 0 ? p1EvoMeta.shortLabel : 'TOTAL BAR'}
+              </div>
               <div className="font-display text-lg sm:text-2xl font-black text-[#FACC15] font-mono-num">
                 {totalBarsFilled}/{TOTAL_STAT_BARS * 3}
               </div>
@@ -445,18 +491,32 @@ export function TrainingScreen({
                       {drill.subtitle}
                     </p>
 
-                    {/* 9 Stat Bars: black when un-upgraded, colored (Blue/Green/Yellow) when upgraded */}
-                    <div className="mt-2.5 grid grid-cols-9 gap-1" aria-hidden="true">
-                      {NINE_SLOTS.map((step) => (
-                        <div
-                          key={step}
-                          className="h-3 rounded-[2px] border border-[#3B334D] transition-colors duration-300"
-                          style={{
-                            backgroundColor:
-                              step <= filledBars ? drill.accentColor : '#09090B',
-                          }}
-                        />
-                      ))}
+                    {/* 9 Stat Bars: Normal (color), Elite (Bar 1 Gold + Bars 2..9 Normal), Master (Bar 1 Red + Bars 2..9 Gold) */}
+                    <div
+                      className="mt-2.5 grid grid-cols-9 gap-1"
+                      data-testid={`human-bars-${drill.stat}`}
+                      aria-hidden="true"
+                    >
+                      {NINE_SLOTS.map((step) => {
+                        const slotStyle = getStatBarSlotStyle(
+                          p1Evo,
+                          step,
+                          filledBars,
+                          drill.accentColor,
+                        );
+                        return (
+                          <div
+                            key={step}
+                            data-bar-slot={step}
+                            data-bar-kind={slotStyle.kind}
+                            className="h-3 rounded-[2px] border transition-colors duration-300"
+                            style={{
+                              background: slotStyle.background,
+                              borderColor: slotStyle.borderColor,
+                            }}
+                          />
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -480,8 +540,8 @@ export function TrainingScreen({
                     {isMax
                       ? 'MAKSIMAL (9/9)'
                       : canAfford
-                        ? `LATIH · ${cost} Koin`
-                        : `Koin Kurang (${cost})`}
+                        ? `LATIH BAR ${filledBars + 1} · ${cost} Koin`
+                        : `Bar ${filledBars + 1} · Koin Kurang (${cost})`}
                   </button>
                 </div>
               );
@@ -526,6 +586,8 @@ export function TrainingScreen({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {aiAnimals.map((aiSpec) => {
               const aiLvl = getAnimalTraining(aiTraining, aiSpec.id);
+              const aiEvo = getEvolutionTier(aiLvl);
+              const aiEvoMeta = EVOLUTION_META[aiEvo];
               const aiEff = getEffectiveAnimalStats(aiSpec, aiLvl);
               const aiWallet = getAiCoins(aiCoins, aiSpec.id);
               const aiTotalBars =
@@ -549,9 +611,14 @@ export function TrainingScreen({
                 <div
                   key={aiSpec.id}
                   data-testid={`ai-card-${aiSpec.id}`}
+                  data-evolution={aiEvo}
                   className="rounded-2xl bg-[#221D2B] border-2 p-2.5 sm:p-3 transition-colors duration-300"
                   style={{
-                    borderColor: isJustUpdated ? highlightBorderColor : '#3C334E',
+                    borderColor: isJustUpdated
+                      ? highlightBorderColor
+                      : aiEvo > 0
+                        ? aiEvoMeta.borderColor
+                        : '#3C334E',
                   }}
                 >
                   <div className="flex items-center justify-between gap-2 mb-2">
@@ -561,15 +628,28 @@ export function TrainingScreen({
                         lane={aiSpec.lane}
                         laneColor={aiSpec.laneColor}
                         size={38}
+                        evolution={aiEvo}
                       />
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-display text-xs sm:text-sm font-black text-white truncate">
                             {aiSpec.name}
                           </span>
                           <span className="px-1.5 py-0.5 rounded bg-[#2B2538] border border-[#4F4469] text-[9px] font-black text-[#38BDF8] shrink-0">
                             AI · J{aiSpec.lane}
                           </span>
+                          {aiEvo > 0 && (
+                            <span
+                              data-testid={`ai-evo-badge-${aiSpec.id}`}
+                              className="px-1.5 py-0.5 rounded text-[8.5px] font-black leading-none border border-[#18151E] shrink-0"
+                              style={{
+                                backgroundColor: aiEvoMeta.badgeBg,
+                                color: aiEvoMeta.badgeText,
+                              }}
+                            >
+                              {aiEvoMeta.shortLabel}
+                            </span>
+                          )}
                         </div>
                         <div className="flex items-center gap-2 text-[10px] font-bold text-[#A89BBF] font-mono-num">
                           <span>Koin AI: {aiWallet}</span>
@@ -627,18 +707,30 @@ export function TrainingScreen({
                               {row.bars}/{TOTAL_STAT_BARS} · {row.percent}%
                             </span>
                           </div>
-                          <div className="grid grid-cols-9 gap-1" aria-hidden="true">
+                          <div
+                            className="grid grid-cols-9 gap-1"
+                            data-testid={`ai-bars-${aiSpec.id}-${row.stat}`}
+                            aria-hidden="true"
+                          >
                             {NINE_SLOTS.map((step) => {
-                              const filled = step <= row.bars;
+                              const slotStyle = getStatBarSlotStyle(
+                                aiEvo,
+                                step,
+                                row.bars,
+                                meta.color,
+                              );
                               const isNewestSlot = isRowActive && step === row.bars;
                               return (
                                 <div
                                   key={step}
-                                  className={`h-2.5 rounded-[2px] border border-[#3B334D] transition-all duration-500 ${
+                                  data-bar-slot={step}
+                                  data-bar-kind={slotStyle.kind}
+                                  className={`h-2.5 rounded-[2px] border transition-all duration-500 ${
                                     isNewestSlot ? 'scale-y-125 brightness-125' : ''
                                   }`}
                                   style={{
-                                    backgroundColor: filled ? meta.color : '#09090B',
+                                    background: slotStyle.background,
+                                    borderColor: slotStyle.borderColor,
                                   }}
                                 />
                               );

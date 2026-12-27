@@ -81,6 +81,14 @@ export const REGULAR_RACE_MODES: readonly RaceModeSpec[] = [
     desc: 'Maraton 7 layar',
     accentColor: '#F43F5E',
   },
+  {
+    id: 'sangat_panjang',
+    name: 'Balapan Sangat Panjang',
+    screens: 20,
+    badge: '20 LAYAR',
+    desc: 'Ultra maraton 20 layar untuk hewan Evolusi Elite & Master',
+    accentColor: '#C084FC',
+  },
 ] as const;
 
 export const LOMBA_RACE_MODE: RaceModeSpec = {
