@@ -3,13 +3,17 @@ import {
   INITIAL_COINS,
   RACE_MODE_BY_ID,
   RACE_MODES,
+  SOLO_OUTCOME_CYCLE,
   TOTAL_CUP_RACES,
   TROPHY_SCHEMA_VERSION,
 } from './constants';
 import {
+  BABY_RENTAL_DURATION_MS,
+  BABY_RENTAL_PAYOUT_COINS,
   createEmptyDopingInventory,
   DOPING_DURATIONS,
   getFirstOwnedDoping,
+  MAX_BABY_ANIMALS,
   MAX_TRAINING_LEVEL,
 } from './rules';
 import type {
@@ -17,6 +21,7 @@ import type {
   AiDiamondsMap,
   AiDopingMap,
   AnimalId,
+  BabyAnimalRental,
   CupRanksMap,
   DopingDuration,
   DopingInventory,
@@ -91,6 +96,9 @@ export function createDefaultProgress(): PersistedProgress {
     lombaRuns: [],
     trophies: [],
     trophyVersion: TROPHY_SCHEMA_VERSION,
+    soloCycleIndex: 0,
+    babyAnimalsOwned: 0,
+    babyAnimalRentals: [],
   };
 }
 
@@ -287,6 +295,35 @@ function sanitizeEquippedDoping(
   return getFirstOwnedDoping(inventory);
 }
 
+function sanitizeBabyAnimalRentals(raw: unknown): BabyAnimalRental[] {
+  if (!Array.isArray(raw)) return [];
+  const list: BabyAnimalRental[] = [];
+  for (let i = 0; i < raw.length && list.length < MAX_BABY_ANIMALS; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    const renterAiId = VALID_IDS.includes(r.renterAiId as AnimalId)
+      ? (r.renterAiId as AnimalId)
+      : 'dog';
+    const rentedAt =
+      typeof r.rentedAt === 'number' && Number.isFinite(r.rentedAt) && r.rentedAt > 0
+        ? Math.floor(r.rentedAt)
+        : Date.now();
+    const durationMs =
+      typeof r.durationMs === 'number' && Number.isFinite(r.durationMs) && r.durationMs > 0
+        ? Math.floor(r.durationMs)
+        : BABY_RENTAL_DURATION_MS;
+    const payoutCoins =
+      typeof r.payoutCoins === 'number' && Number.isFinite(r.payoutCoins) && r.payoutCoins > 0
+        ? Math.round(r.payoutCoins)
+        : BABY_RENTAL_PAYOUT_COINS;
+    const id =
+      typeof r.id === 'string' && r.id.length > 0 ? r.id : `baby_rent_${rentedAt}_${i + 1}`;
+    list.push({ id, renterAiId, rentedAt, durationMs, payoutCoins });
+  }
+  return list;
+}
+
 function clearLegacyKeys(): void {
   if (typeof window === 'undefined') return;
   try {
@@ -314,6 +351,18 @@ export function loadProgress(): PersistedProgress {
       : defaults.selectedRaceMode;
     const dopingInventory = sanitizeDopingInventory(parsed.dopingInventory);
     const hasCurrentTrophySchema = parsed.trophyVersion === TROPHY_SCHEMA_VERSION;
+    const babyAnimalRentals = sanitizeBabyAnimalRentals(parsed.babyAnimalRentals);
+    const maxOwnedLeft = Math.max(0, MAX_BABY_ANIMALS - babyAnimalRentals.length);
+    const babyAnimalsOwned =
+      typeof parsed.babyAnimalsOwned === 'number' && Number.isFinite(parsed.babyAnimalsOwned)
+        ? Math.max(0, Math.min(maxOwnedLeft, Math.floor(parsed.babyAnimalsOwned)))
+        : 0;
+    const soloCycleIndex =
+      typeof parsed.soloCycleIndex === 'number' && Number.isFinite(parsed.soloCycleIndex)
+        ? ((Math.floor(parsed.soloCycleIndex) % SOLO_OUTCOME_CYCLE.length) +
+            SOLO_OUTCOME_CYCLE.length) %
+          SOLO_OUTCOME_CYCLE.length
+        : 0;
     return {
       coins: typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) ? Math.max(0, Math.round(parsed.coins)) : INITIAL_COINS,
       bestCoins: typeof parsed.bestCoins === 'number' && Number.isFinite(parsed.bestCoins) ? Math.max(INITIAL_COINS, Math.round(parsed.bestCoins)) : INITIAL_COINS,
@@ -337,6 +386,9 @@ export function loadProgress(): PersistedProgress {
       lombaRuns: hasCurrentTrophySchema ? sanitizeLombaRuns(parsed.lombaRuns) : [],
       trophies: hasCurrentTrophySchema ? sanitizeTrophies(parsed.trophies) : [],
       trophyVersion: TROPHY_SCHEMA_VERSION,
+      soloCycleIndex,
+      babyAnimalsOwned,
+      babyAnimalRentals,
     };
   } catch {
     return createDefaultProgress();

@@ -162,3 +162,17 @@ export const ANIMAL_BY_ID: Record<AnimalId, AnimalSpec> = ANIMALS.reduce(
   },
   {} as Record<AnimalId, AnimalSpec>,
 );
+
+/**
+ * Plain solid white mystery opponent exclusive to Lintasan Solo (1v1).
+ * Intentionally NOT in ANIMALS roster and has zero persistent play records.
+ */
+export const SOLO_WHITE_RIVAL = {
+  name: 'Hewan Putih',
+  shortName: 'Putih',
+  laneColor: '#FFFFFF',
+  bodyColor: '#FFFFFF',
+  accentColor: '#F1F5F9',
+  skillName: 'Kilat Putih',
+  skillDesc: 'Meluncur polos tanpa jejak di lintasan 3 layar',
+} as const;

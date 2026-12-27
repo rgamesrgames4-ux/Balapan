@@ -1,7 +1,10 @@
-import { ANIMAL_BY_ID } from './animals';
+import { ANIMAL_BY_ID, SOLO_WHITE_RIVAL } from './animals';
 import type { AnimalId, BroadcastMessage } from './types';
 
-function labelAnimal(id: AnimalId, playerId: AnimalId): string {
+function labelAnimal(id: AnimalId, playerId: AnimalId, isSolo = false): string {
+  if (isSolo && id !== playerId) {
+    return SOLO_WHITE_RIVAL.name;
+  }
   const spec = ANIMAL_BY_ID[id];
   return id === playerId ? `P1 ${spec.name}` : spec.name;
 }
@@ -10,8 +13,17 @@ export function getGateCountdownMessage(
   raceNumber: number,
   trackScreens = 5,
   modeName?: string,
+  isSolo = false,
 ): BroadcastMessage {
   const modeLabel = modeName ? `${modeName} (${trackScreens} Layar)` : `Lintasan ${trackScreens} Layar`;
+  if (isSolo) {
+    return {
+      mood: 'normal',
+      banner: `Duel Solo 1v1 · ${trackScreens} Layar`,
+      liveText: `Duel 1v1 siap! Pemain 1 berhadapan langsung dengan ${SOLO_WHITE_RIVAL.name} polos!`,
+      analystText: `Jarak ${trackScreens} layar — Menang +250 Koin, Kalah +100 Koin. Lawan putih tanpa rekor main.`,
+    };
+  }
   return {
     mood: 'normal',
     banner: `Siaran Langsung · ${modeLabel}`,
@@ -20,8 +32,16 @@ export function getGateCountdownMessage(
   };
 }
 
-export function getRaceStartMessage(playerId: AnimalId): BroadcastMessage {
+export function getRaceStartMessage(playerId: AnimalId, isSolo = false): BroadcastMessage {
   const pName = ANIMAL_BY_ID[playerId].name;
+  if (isSolo) {
+    return {
+      mood: 'normal',
+      banner: 'Gerbang Terbuka · Duel Solo 1v1!',
+      liveText: `Duel 2 hewan dimulai! P1 ${pName} melesat melawan ${SOLO_WHITE_RIVAL.name}!`,
+      analystText: 'Lintasan Solo 3 layar cepat — jaga kecepatan sampai menyentuh garis finish!',
+    };
+  }
   return {
     mood: 'normal',
     banner: 'Gerbang Terbuka · Start Serentak!',
@@ -36,9 +56,10 @@ export function getLeadChangeMessage(
   playerId: AnimalId,
   remainingMeters: number,
   trackScreens = 5,
+  isSolo = false,
 ): BroadcastMessage {
-  const leader = labelAnimal(leaderId, playerId);
-  const second = labelAnimal(secondId, playerId);
+  const leader = labelAnimal(leaderId, playerId, isSolo);
+  const second = labelAnimal(secondId, playerId, isSolo);
   if (remainingMeters <= 1200) {
     return {
       mood: 'lead_change',
@@ -58,9 +79,10 @@ export function getLeadChangeMessage(
 export function getSkillMessage(
   actorId: AnimalId,
   playerId: AnimalId,
+  isSolo = false,
 ): BroadcastMessage {
   const spec = ANIMAL_BY_ID[actorId];
-  const label = labelAnimal(actorId, playerId);
+  const label = labelAnimal(actorId, playerId, isSolo);
   return {
     mood: 'happening',
     banner: 'Jurus Spesial Aktif!',
@@ -116,8 +138,9 @@ export function getFinalStretchMessage(
   leaderId: AnimalId,
   playerId: AnimalId,
   trackScreens = 5,
+  isSolo = false,
 ): BroadcastMessage {
-  const leader = labelAnimal(leaderId, playerId);
+  const leader = labelAnimal(leaderId, playerId, isSolo);
   return {
     mood: 'climax',
     banner: `Klimaks · Memasuki Layar Ke-${trackScreens}!`,
@@ -130,9 +153,10 @@ export function getPhotoFinishMessage(
   firstId: AnimalId,
   secondId: AnimalId,
   playerId: AnimalId,
+  isSolo = false,
 ): BroadcastMessage {
-  const first = labelAnimal(firstId, playerId);
-  const second = labelAnimal(secondId, playerId);
+  const first = labelAnimal(firstId, playerId, isSolo);
+  const second = labelAnimal(secondId, playerId, isSolo);
   return {
     mood: 'climax',
     banner: 'Klimaks · Duel Ketat Foto Finish!',
@@ -145,8 +169,9 @@ export function getFinishWinnerMessage(
   winnerId: AnimalId,
   playerId: AnimalId,
   wasPhotoFinish: boolean,
+  isSolo = false,
 ): BroadcastMessage {
-  const winner = labelAnimal(winnerId, playerId);
+  const winner = labelAnimal(winnerId, playerId, isSolo);
   if (wasPhotoFinish) {
     return {
       mood: 'finish',
@@ -157,8 +182,10 @@ export function getFinishWinnerMessage(
   }
   return {
     mood: 'finish',
-    banner: 'Finish · Penentuan Juara!',
+    banner: isSolo ? 'Finish · Hasil Duel Solo 1v1!' : 'Finish · Penentuan Juara!',
     liveText: `GOAL! Juara 1 diraih ${winner} dengan kemenangan meyakinkan!`,
-    analystText: 'Melintasi garis finish dengan penuh gaya dan meluncur masuk ke area finish!',
+    analystText: isSolo
+      ? 'Duel 1v1 selesai! Lawan putih polos tidak memiliki catatan rekor permainan.'
+      : 'Melintasi garis finish dengan penuh gaya dan meluncur masuk ke area finish!',
   };
 }

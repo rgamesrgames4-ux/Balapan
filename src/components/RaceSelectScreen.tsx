@@ -16,6 +16,10 @@ import {
   LOMBA_RACE_MODE,
   RACE_MODE_BY_ID,
   REGULAR_RACE_MODES,
+  SOLO_LOSE_COINS,
+  SOLO_MODE_ID,
+  SOLO_RACE_MODE,
+  SOLO_WIN_COINS,
   TOTAL_CUP_RACES,
 } from '../game/constants';
 import { getLombaRunNumber, summarizeLombaLeaders } from '../game/rules';
@@ -328,7 +332,7 @@ export function RaceSelectScreen({
         <div className="mt-1 flex items-center justify-between text-[10px] font-bold text-[#A89BBF] px-1">
           <span className="flex items-center gap-0.5">
             {activePanel === 'tracks' ? (
-              <span>7 lintasan (1–20 layar) + Lintasan Lomba</span>
+              <span>7 lintasan + Solo 1v1 + Lintasan Lomba</span>
             ) : (
               <>
                 <ChevronLeft className="w-3 h-3 text-[#FACC15]" />
@@ -379,13 +383,17 @@ export function RaceSelectScreen({
                   PLAYER 1 · JALUR {animal.lane}
                 </div>
                 <div className="font-display text-xs sm:text-sm font-black text-white truncate">
-                  {animal.name} vs 7 AI
+                  {activeMode.isSolo ? `${animal.name} vs Hewan Putih (1v1)` : `${animal.name} vs 7 AI`}
                 </div>
               </div>
             </div>
             <div className="text-right leading-tight shrink-0">
               <div className="text-[9.5px] font-bold text-[#A89BBF]">
-                {activeMode.isLomba ? `LAP LOMBA ${nextLombaLap}/${TOTAL_CUP_RACES}` : 'BALAPAN BIASA'}
+                {activeMode.isLomba
+                  ? `LAP LOMBA ${nextLombaLap}/${TOTAL_CUP_RACES}`
+                  : activeMode.isSolo
+                    ? 'DUEL SOLO 1v1'
+                    : 'BALAPAN BIASA'}
               </div>
               <div
                 className="font-display text-xs sm:text-sm font-black font-mono-num"
@@ -491,6 +499,77 @@ export function RaceSelectScreen({
                 </button>
               );
             })}
+
+            {/* DEDICATED LINTASAN SOLO (1v1 · 3 LAYAR · HEWAN PUTIH POLOS) */}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={selectedRaceMode === SOLO_MODE_ID}
+              data-testid="track-card-solo"
+              onClick={() => onSelectMode(SOLO_MODE_ID)}
+              className={`col-span-2 rounded-xl p-2.5 sm:p-3 text-left border-2 transition-colors cursor-pointer ${
+                selectedRaceMode === SOLO_MODE_ID
+                  ? 'bg-[#2C283A] border-[#FFFFFF] shadow-[0_0_0_2px_rgba(255,255,255,0.3)]'
+                  : 'bg-[#221F2E] border-[#94A3B8]/65 hover:border-[#FFFFFF]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="px-2 py-0.5 rounded-md bg-white text-[#18151E] text-[10px] sm:text-[11px] font-black font-mono-num leading-none">
+                    {SOLO_RACE_MODE.badge}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded-md bg-[#18151E] border border-white/40 text-[9.5px] font-black text-white leading-none">
+                    2 HEWAN (1v1)
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded-md bg-[#18151E] border border-[#94A3B8]/50 text-[9px] font-bold text-[#CBD5E1] leading-none">
+                    TANPA REKOR AI
+                  </span>
+                </div>
+                {selectedRaceMode === SOLO_MODE_ID ? (
+                  <span className="w-5 h-5 rounded-full bg-white text-[#18151E] flex items-center justify-center shrink-0">
+                    <Check className="w-3.5 h-3.5 stroke-[3.5]" />
+                  </span>
+                ) : (
+                  <Flag className="w-4 h-4 text-[#CBD5E1] shrink-0" />
+                )}
+              </div>
+
+              <div className="mt-2 flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <AnimalAvatarSvg
+                    id={animal.id}
+                    lane={6}
+                    laneColor="#FFFFFF"
+                    size={36}
+                    isSoloWhite
+                  />
+                  <div className="min-w-0">
+                    <h2 className="font-display text-sm sm:text-base font-black text-white leading-tight">
+                      {SOLO_RACE_MODE.name} (1v1 vs Hewan Putih)
+                    </h2>
+                    <p className="text-[10px] sm:text-xs font-semibold text-[#CBD5E1] leading-tight mt-0.5">
+                      Lawan hewan putih polos di luar daftar · Jarak 3 layar (
+                      {Math.round(getTrackConfig(SOLO_RACE_MODE.screens).raceDistance).toLocaleString('id-ID')}m)
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-2 grid grid-cols-2 gap-1.5 text-center">
+                <div className="rounded-lg bg-[#18151E]/90 border border-[#4ADE80]/50 px-2 py-1">
+                  <div className="text-[8.5px] font-black text-[#4ADE80]">MENANG SOLO</div>
+                  <div className="text-[10.5px] font-mono-num font-black text-white">
+                    +{SOLO_WIN_COINS} Koin
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[#18151E]/90 border border-[#94A3B8]/45 px-2 py-1">
+                  <div className="text-[8.5px] font-black text-[#CBD5E1]">KALAH SOLO</div>
+                  <div className="text-[10.5px] font-mono-num font-black text-white">
+                    +{SOLO_LOSE_COINS} Koin
+                  </div>
+                </div>
+              </div>
+            </button>
 
             {/* DEDICATED LINTASAN LOMBA (5x LARI) AT THE VERY BOTTOM BELOW 7-SCREEN TRACK */}
             <div
@@ -983,11 +1062,17 @@ export function RaceSelectScreen({
             data-start="true"
             data-testid="launch-race-btn"
             onClick={() => onLaunchRace(activeMode.id)}
-            className="w-full py-2.5 sm:py-3.5 px-4 rounded-xl bg-[#E11D48] hover:bg-[#F43F5E] text-white font-display text-sm sm:text-base font-black border-2 border-[#18151E] shadow-[0_3px_0_#18151E] active:translate-y-0.5 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+            className={`w-full py-2.5 sm:py-3.5 px-4 rounded-xl font-display text-sm sm:text-base font-black border-2 border-[#18151E] shadow-[0_3px_0_#18151E] active:translate-y-0.5 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap ${
+              activeMode.isSolo
+                ? 'bg-white hover:bg-[#E2E8F0] text-[#18151E]'
+                : 'bg-[#E11D48] hover:bg-[#F43F5E] text-white'
+            }`}
           >
             <Play className="w-4 h-4 fill-current shrink-0" />
             <span>
-              MULAI · {activeMode.name.toUpperCase()} ({activeMode.screens} LAYAR)
+              {activeMode.isSolo
+                ? `MULAI SOLO 1v1 · ${activeMode.screens} LAYAR`
+                : `MULAI · ${activeMode.name.toUpperCase()} (${activeMode.screens} LAYAR)`}
             </span>
           </button>
         )}

@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRightLeft,
+  Baby,
   Check,
+  Clock,
   Coins,
   Gauge,
   Gem,
@@ -13,20 +15,26 @@ import {
 } from 'lucide-react';
 import { ANIMAL_BY_ID } from '../game/animals';
 import {
+  BABY_ANIMAL_PRICE,
+  BABY_RENTAL_PAYOUT_COINS,
   BASE_STAT_BARS,
   BURST_BAR_DIAMOND_VALUE,
   COINS_PER_DIAMOND,
   DOPING_CATALOG,
   EVOLUTION_META,
+  formatRentalRemaining,
   getAnimalTraining,
+  getBabyRentalStatus,
   getEvolutionTier,
   getStatBarSlotStyle,
+  MAX_BABY_ANIMALS,
   SPEED_BAR_COIN_VALUE,
   STAMINA_BAR_COIN_VALUE,
   TOTAL_STAT_BARS,
 } from '../game/rules';
 import type {
   AnimalId,
+  BabyAnimalRental,
   DopingDuration,
   DopingInventory,
   TrainingMap,
@@ -40,12 +48,17 @@ interface MarketScreenProps {
   training: TrainingMap;
   dopingInventory: DopingInventory;
   equippedDoping: DopingDuration | null;
+  babyAnimalsOwned: number;
+  babyAnimalRentals: readonly BabyAnimalRental[];
   onExchangeSpeed: (animalId: AnimalId) => boolean;
   onExchangeStamina: (animalId: AnimalId) => boolean;
   onExchangeBurst: (animalId: AnimalId) => boolean;
   onExchangeDiamonds: (count: number) => boolean;
   onBuyDoping: (duration: DopingDuration) => boolean;
   onEquipDoping: (duration: DopingDuration) => void;
+  onBuyBabyAnimal: () => boolean;
+  onRentBabyAnimal: () => { ok: boolean; renterName?: string };
+  onClaimBabyRental: (rentalId: string) => boolean;
   onBack: () => void;
   onStartRace: () => void;
 }
@@ -59,12 +72,17 @@ export function MarketScreen({
   training,
   dopingInventory,
   equippedDoping,
+  babyAnimalsOwned,
+  babyAnimalRentals,
   onExchangeSpeed,
   onExchangeStamina,
   onExchangeBurst,
   onExchangeDiamonds,
   onBuyDoping,
   onEquipDoping,
+  onBuyBabyAnimal,
+  onRentBabyAnimal,
+  onClaimBabyRental,
   onBack,
   onStartRace,
 }: MarketScreenProps) {
@@ -73,6 +91,19 @@ export function MarketScreen({
   const evo = getEvolutionTier(levels);
   const evoMeta = EVOLUTION_META[evo];
   const [notice, setNotice] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (babyAnimalRentals.length === 0) return;
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [babyAnimalRentals.length]);
+
+  const totalBabyAnimals = babyAnimalsOwned + babyAnimalRentals.length;
+  const canBuyBaby = totalBabyAnimals < MAX_BABY_ANIMALS && coins >= BABY_ANIMAL_PRICE;
+  const canRentBaby = babyAnimalsOwned > 0;
 
   const barExchanges = [
     {
@@ -202,6 +233,176 @@ export function MarketScreen({
             <span>{notice}</span>
           </div>
         )}
+
+        {/* Section 0: Beli & Sewakan Anak Hewan ke AI (+3.000 Koin / 1 Hari) */}
+        <section
+          data-testid="market-baby-section"
+          className="rounded-2xl bg-[#221D2B] border-2 border-[#4ADE80]/75 p-3"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#4ADE80] text-[#18151E] border-2 border-[#18151E] flex items-center justify-center shrink-0">
+                <Baby className="w-5 h-5" />
+              </span>
+              <div className="min-w-0">
+                <h2 className="font-display text-xs sm:text-sm font-black text-white leading-tight">
+                  Anak Hewan · Sewa ke AI (+{BABY_RENTAL_PAYOUT_COINS.toLocaleString('id-ID')} Koin / 1 Hari)
+                </h2>
+                <p className="text-[10px] sm:text-[11px] font-semibold text-[#BBF7D0] leading-tight mt-0.5">
+                  Beli Anak Hewan ({BABY_ANIMAL_PRICE.toLocaleString('id-ID')} Koin), sewakan ke hewan AI, panen +{BABY_RENTAL_PAYOUT_COINS.toLocaleString('id-ID')} Koin tiap 24 jam!
+                </p>
+              </div>
+            </div>
+            <span
+              data-testid="baby-animal-count"
+              className="px-2 py-0.5 rounded-lg bg-[#181420] border border-[#4ADE80]/60 font-mono-num text-[10px] sm:text-[11px] font-black text-[#4ADE80] whitespace-nowrap shrink-0"
+            >
+              {totalBabyAnimals}/{MAX_BABY_ANIMALS}
+            </span>
+          </div>
+
+          <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+            <div className="rounded-lg bg-[#181420] border border-[#3C334E] px-2.5 py-1.5 flex items-center justify-between">
+              <span className="text-[10px] font-bold text-[#C4B8D9]">Siap Sewa</span>
+              <span
+                data-testid="baby-ready-count"
+                className="font-mono-num text-xs font-black text-white"
+              >
+                {babyAnimalsOwned} ekor
+              </span>
+            </div>
+            <div className="rounded-lg bg-[#181420] border border-[#3C334E] px-2.5 py-1.5 flex items-center justify-between">
+              <span className="text-[10px] font-bold text-[#C4B8D9]">Disewa AI</span>
+              <span
+                data-testid="baby-rented-count"
+                className="font-mono-num text-xs font-black text-[#4ADE80]"
+              >
+                {babyAnimalRentals.length} ekor
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              data-testid="buy-baby-animal-btn"
+              disabled={!canBuyBaby}
+              onClick={() => {
+                if (onBuyBabyAnimal()) {
+                  setNotice(
+                    `Berhasil beli 1 Anak Hewan (-${BABY_ANIMAL_PRICE.toLocaleString('id-ID')} Koin)! Siap disewakan ke AI.`,
+                  );
+                }
+              }}
+              className={`py-2 px-3 rounded-xl border-2 border-[#18151E] font-display text-[11px] sm:text-xs font-black whitespace-nowrap ${
+                canBuyBaby
+                  ? 'bg-[#FACC15] hover:bg-[#FDE047] text-[#18151E] shadow-[0_2px_0_#18151E] active:translate-y-0.5 cursor-pointer'
+                  : 'bg-[#2B2538] text-[#9A8DB3] cursor-not-allowed'
+              }`}
+            >
+              {totalBabyAnimals >= MAX_BABY_ANIMALS
+                ? `Maksimal ${MAX_BABY_ANIMALS} Anak Hewan`
+                : `Beli Anak Hewan · ${BABY_ANIMAL_PRICE.toLocaleString('id-ID')} Koin`}
+            </button>
+
+            <button
+              type="button"
+              data-testid="rent-baby-animal-btn"
+              disabled={!canRentBaby}
+              onClick={() => {
+                const res = onRentBabyAnimal();
+                if (res.ok) {
+                  setNowMs(Date.now());
+                  setNotice(
+                    `Anak Hewan disewakan ke ${res.renterName ?? 'AI'}! Hasil +${BABY_RENTAL_PAYOUT_COINS.toLocaleString('id-ID')} Koin dalam 1 hari.`,
+                  );
+                }
+              }}
+              className={`py-2 px-3 rounded-xl border-2 border-[#18151E] font-display text-[11px] sm:text-xs font-black whitespace-nowrap ${
+                canRentBaby
+                  ? 'bg-[#22C55E] hover:bg-[#4ADE80] text-[#18151E] shadow-[0_2px_0_#18151E] active:translate-y-0.5 cursor-pointer'
+                  : 'bg-[#2B2538] text-[#9A8DB3] cursor-not-allowed'
+              }`}
+            >
+              Sewakan ke AI (+{BABY_RENTAL_PAYOUT_COINS.toLocaleString('id-ID')} / 1 Hari)
+            </button>
+          </div>
+
+          {babyAnimalRentals.length > 0 && (
+            <div className="mt-2.5 space-y-1.5" data-testid="baby-rentals-list">
+              {babyAnimalRentals.map((rental) => {
+                const aiSpec = ANIMAL_BY_ID[rental.renterAiId];
+                const status = getBabyRentalStatus(rental, nowMs);
+                const pct = Math.round(status.progress * 100);
+                return (
+                  <div
+                    key={rental.id}
+                    data-testid="baby-rental-row"
+                    className={`rounded-xl border px-2.5 py-2 flex items-center justify-between gap-2 ${
+                      status.isReady
+                        ? 'bg-[#132A1F] border-[#4ADE80]'
+                        : 'bg-[#181420] border-[#3C334E]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <AnimalAvatarSvg
+                        id={aiSpec.id}
+                        lane={aiSpec.lane}
+                        laneColor={aiSpec.laneColor}
+                        size={30}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-display text-[11px] sm:text-xs font-black text-white truncate">
+                            Disewa {aiSpec.name} (AI)
+                          </span>
+                          <span className="font-mono-num text-[10px] font-black text-[#4ADE80] whitespace-nowrap">
+                            +{rental.payoutCoins.toLocaleString('id-ID')} Koin
+                          </span>
+                        </div>
+                        <div className="mt-1 h-1.5 w-full rounded-full bg-[#2B2538] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[#4ADE80]"
+                            style={{ width: `${Math.max(4, pct)}%` }}
+                          />
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1 text-[9.5px] font-mono-num font-bold text-[#C4B8D9]">
+                          <Clock className="w-3 h-3 text-[#FACC15] shrink-0" />
+                          <span>
+                            {status.isReady
+                              ? '1 Hari Selesai · Siap Klaim!'
+                              : `Sisa ${formatRentalRemaining(status.remainingMs)}`}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {status.isReady ? (
+                      <button
+                        type="button"
+                        data-testid="claim-baby-rental-btn"
+                        onClick={() => {
+                          if (onClaimBabyRental(rental.id)) {
+                            setNotice(
+                              `Berhasil klaim +${rental.payoutCoins.toLocaleString('id-ID')} Koin dari sewa Anak Hewan (${aiSpec.name})!`,
+                            );
+                          }
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#4ADE80] hover:bg-[#86EFAC] text-[#18151E] border-2 border-[#18151E] shadow-[0_2px_0_#18151E] font-display text-[10.5px] font-black cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        Klaim +{rental.payoutCoins.toLocaleString('id-ID')}
+                      </button>
+                    ) : (
+                      <span className="px-2 py-1 rounded-lg bg-[#2B2538] border border-[#4F4469] font-mono-num text-[10px] font-extrabold text-[#FACC15] whitespace-nowrap shrink-0">
+                        {pct}%
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
         {/* Section 1: Tukar Bar Kemampuan Hewan (Kecepatan=100 Koin, Stamina=250 Koin, Daya Ledak=1 Diamond) */}
         <section className="rounded-2xl bg-[#221D2B] border-2 border-[#4A3F61] p-3">

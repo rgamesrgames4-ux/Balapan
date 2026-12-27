@@ -3,12 +3,19 @@ import assert from 'node:assert/strict';
 import {
   activateRunnerDoping,
   activateRunnerSkill,
+  advanceSoloCycleIndex,
   applyTrainingUpgrade,
   awardAiRaceCoins,
   awardAiRaceRewards,
+  BABY_ANIMAL_PRICE,
+  BABY_RENTAL_DURATION_MS,
+  BABY_RENTAL_PAYOUT_COINS,
   BURST_BAR_DIAMOND_VALUE,
+  buyBabyAnimal,
   buyDopingWithDiamonds,
   calculateCoinReward,
+  calculateSoloCoinReward,
+  claimBabyAnimalRental,
   COINS_PER_DIAMOND,
   computeFinishRestX,
   computeRankings,
@@ -18,6 +25,7 @@ import {
   countTotalDoping,
   createEmptyDopingInventory,
   createInitialRunners,
+  createSoloRunners,
   determineCupTrophyRank,
   DOPING_CATALOG,
   evaluateAiDecision,
@@ -26,26 +34,31 @@ import {
   exchangeDiamondsForCoins,
   exchangeSpeedBarForCoins,
   exchangeStaminaBarForCoins,
+  formatRentalRemaining,
   getAiCoins,
   getAiDiamonds,
   getAiDopingInventory,
   getAnimalTraining,
+  getBabyRentalStatus,
   getCupRaceNumber,
   getEffectiveAnimalStats,
   getEvolutionTier,
   getFinishZoneMetrics,
   getLombaRunNumber,
   getLombaTrophyReward,
+  getSoloExpectedOutcome,
   getStatBarSlotStyle,
   getTrainingCost,
   isClosePhotoFinish,
   LOMBA_TROPHY_REWARDS,
+  MAX_BABY_ANIMALS,
   MAX_EVOLUTION_TIER,
   MAX_SPEED_AT_9_BARS,
   MAX_TRAINING_LEVEL,
   RACE_DISTANCE,
   recordCupRaceResult,
   recordLombaRunResult,
+  rentBabyAnimalToAi,
   resetTrophiesAndLomba,
   runPostRaceAiStrategy,
   SPEED_BAR_COIN_VALUE,
@@ -56,7 +69,7 @@ import {
   TRAINING_COSTS,
   triggerPowerNap,
 } from './rules';
-import { ANIMAL_BY_ID, ANIMALS } from './animals';
+import { ANIMAL_BY_ID, ANIMALS, SOLO_WHITE_RIVAL } from './animals';
 import {
   createDefaultProgress,
   DEFAULT_BRIGHTNESS,
@@ -81,6 +94,9 @@ import {
   RACE_MODES,
   REGULAR_RACE_MODES,
   SCREEN_WORLD_WIDTH,
+  SOLO_LOSE_COINS,
+  SOLO_RACE_MODE,
+  SOLO_WIN_COINS,
   START_LINE_X,
   TRACK_SCREENS,
   WORLD_LENGTH,
@@ -674,7 +690,8 @@ test('all 7 regular race modes (1, 2, 3, 4, 5, 7, 20 screens) compute exact fini
     ],
   );
   assert.equal(RACE_MODES[RACE_MODES.length - 1].id, LOMBA_RACE_MODE.id);
-  assert.equal(RACE_MODES[RACE_MODES.length - 2].id, 'sangat_panjang');
+  assert.equal(RACE_MODES[RACE_MODES.length - 2].id, SOLO_RACE_MODE.id);
+  assert.equal(RACE_MODES[RACE_MODES.length - 3].id, 'sangat_panjang');
 
   for (const mode of RACE_MODES) {
     const cfg = getTrackConfig(mode.screens);
@@ -1370,6 +1387,159 @@ test('HARD tactical race AI: protects non-9/9 stamina from loyo, counters human 
   );
   assert.equal(finalDecision.triggerDoping, 5, 'Hard AI unleashes strongest Doping in final stretch to beat human');
 });
+
+test('Lintasan Solo (1v1 · 3 Layar): exact 2 runners, plain white mystery rival not in roster, 3W/2L cycle, and 250/100 payouts', () => {
+  assert.equal(SOLO_RACE_MODE.screens, 3);
+  assert.equal(SOLO_RACE_MODE.isSolo, true);
+  assert.equal(ANIMALS.length, 8, 'Roster must remain strictly 8 animals without adding Hewan Putih');
+  assert.equal(SOLO_WHITE_RIVAL.bodyColor, '#FFFFFF');
+  assert.equal(SOLO_WIN_COINS, 250);
+  assert.equal(SOLO_LOSE_COINS, 100);
+  assert.equal(calculateSoloCoinReward(true), 250);
+  assert.equal(calculateSoloCoinReward(false), 100);
+
+  // Verify 5-match full physics simulation produces exact 3 user wins and 2 user losses
+  // Test both a 1-bar rookie AND a max Master 300% human popping Doping!
+  for (const training of [
+    {},
+    { rabbit: { speed: 8, stamina: 8, burst: 8, evolution: 2 as const } },
+  ]) {
+    let cycleIndex = 0;
+    let userWins = 0;
+    let userLosses = 0;
+
+    for (let match = 0; match < 5; match++) {
+      const runners = createSoloRunners('rabbit', cycleIndex, training, SOLO_RACE_MODE.screens);
+      assert.equal(runners.length, 2, 'Solo must spawn strictly 2 runners');
+      const human = runners.find((r) => r.isHuman)!;
+      const whiteAi = runners.find((r) => r.isSoloWhite)!;
+      assert.ok(human && whiteAi);
+      assert.equal(whiteAi.soloTargetOutcome, getSoloExpectedOutcome(cycleIndex));
+
+      // Even if Master human pops 5s doping mid-race, scheduled outcome holds
+      let finishCount = 0;
+      let t = 0;
+      for (let tick = 0; tick < 1800 && finishCount < 2; tick++) {
+        t += 0.05;
+        if (tick === 20 && training.rabbit) {
+          activateRunnerDoping(human, 5);
+        }
+        const hRes = stepRunnerPhysics(
+          human,
+          0.05,
+          true,
+          finishCount + 1,
+          t,
+          () => 0.5,
+          SOLO_RACE_MODE.screens,
+          human,
+        );
+        if (hRes.crossedFinish) finishCount++;
+
+        const aRes = stepRunnerPhysics(
+          whiteAi,
+          0.05,
+          false,
+          finishCount + 1,
+          t,
+          () => 0.5,
+          SOLO_RACE_MODE.screens,
+          human,
+        );
+        if (aRes.crossedFinish) finishCount++;
+      }
+
+      assert.equal(human.finished, true, 'Human must finish 3-screen Solo race');
+      assert.equal(whiteAi.finished, true, 'White AI must finish 3-screen Solo race');
+      const humanWon = (human.finishOrder ?? 2) === 1;
+      assert.equal(
+        humanWon,
+        getSoloExpectedOutcome(cycleIndex) === 'win',
+        `Solo match ${match + 1} must match scheduled outcome ${getSoloExpectedOutcome(cycleIndex)}`,
+      );
+      if (humanWon) userWins++;
+      else userLosses++;
+      cycleIndex = advanceSoloCycleIndex(cycleIndex);
+    }
+
+    assert.equal(userWins, 3, 'User must win exactly 3 times per 5-match Solo cycle');
+    assert.equal(userLosses, 2, 'User must lose exactly 2 times per 5-match Solo cycle');
+    assert.equal(cycleIndex, 0, 'Cycle index wraps cleanly back to 0 after 5 matches');
+  }
+});
+
+test('Market Baby Animal purchase & AI rental: 1000 Koin buy, rent to AI, +3000 Koin after 1 day (24h)', () => {
+  assert.equal(BABY_ANIMAL_PRICE, 1000);
+  assert.equal(BABY_RENTAL_PAYOUT_COINS, 3000);
+  assert.equal(BABY_RENTAL_DURATION_MS, 24 * 60 * 60 * 1000);
+
+  // Cannot buy without enough coins
+  const broke = buyBabyAnimal(500, 0, 0);
+  assert.equal(broke.ok, false);
+
+  // Buy 1 Anak Hewan for 1000 Koin
+  const bought = buyBabyAnimal(2500, 0, 0);
+  assert.equal(bought.ok, true);
+  assert.equal(bought.coins, 1500);
+  assert.equal(bought.babyAnimalsOwned, 1);
+
+  // Rent Anak Hewan to AI (never rents to player's own animal)
+  const startMs = 1_700_000_000_000;
+  const rented = rentBabyAnimalToAi(
+    bought.babyAnimalsOwned,
+    [],
+    'rabbit',
+    startMs,
+    undefined,
+    () => 0.25,
+  );
+  assert.equal(rented.ok, true);
+  assert.equal(rented.babyAnimalsOwned, 0);
+  assert.equal(rented.rentals.length, 1);
+  assert.notEqual(rented.createdRental!.renterAiId, 'rabbit');
+  assert.equal(rented.createdRental!.payoutCoins, 3000);
+  assert.equal(rented.createdRental!.durationMs, BABY_RENTAL_DURATION_MS);
+
+  // Halfway through 1 day: not ready to claim yet
+  const halfDay = startMs + BABY_RENTAL_DURATION_MS / 2;
+  const midStatus = getBabyRentalStatus(rented.createdRental!, halfDay);
+  assert.equal(midStatus.isReady, false);
+  assert.equal(Math.round(midStatus.progress * 100), 50);
+  assert.equal(formatRentalRemaining(midStatus.remainingMs), '12j 00m 00d');
+
+  const earlyClaim = claimBabyAnimalRental(
+    bought.coins,
+    rented.babyAnimalsOwned,
+    rented.rentals,
+    rented.createdRental!.id,
+    halfDay,
+  );
+  assert.equal(earlyClaim.ok, false, 'Must not allow claiming before 1 full day passes');
+
+  // After 1 full day (24 hours): claim +3000 Koin and Anak Hewan returns to ready pool
+  const afterDay = startMs + BABY_RENTAL_DURATION_MS;
+  const readyStatus = getBabyRentalStatus(rented.createdRental!, afterDay);
+  assert.equal(readyStatus.isReady, true);
+  assert.equal(formatRentalRemaining(readyStatus.remainingMs), 'Siap Klaim!');
+
+  const claimed = claimBabyAnimalRental(
+    bought.coins,
+    rented.babyAnimalsOwned,
+    rented.rentals,
+    rented.createdRental!.id,
+    afterDay,
+  );
+  assert.equal(claimed.ok, true);
+  assert.equal(claimed.earnedCoins, 3000);
+  assert.equal(claimed.coins, bought.coins + 3000);
+  assert.equal(claimed.babyAnimalsOwned, 1, 'Returned Anak Hewan can be rented again');
+  assert.equal(claimed.rentals.length, 0);
+
+  // Enforces MAX_BABY_ANIMALS cap
+  const maxed = buyBabyAnimal(99_999, MAX_BABY_ANIMALS, 0);
+  assert.equal(maxed.ok, false);
+});
+
 
 
 

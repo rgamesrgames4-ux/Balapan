@@ -6,15 +6,20 @@ import {
   FINISH_LINE_X,
   getTrackConfig,
   INITIAL_COINS,
+  LOMBA_MODE_ID,
   PHOTO_FINISH_GAP_THRESHOLD,
   POWER_NAP_DURATION,
   RACE_MODE_BY_ID,
   RANK_COIN_REWARDS,
   SKILL_DURATION,
   SKILL_STAMINA_RESTORE,
+  SOLO_LOSE_COINS,
+  SOLO_OUTCOME_CYCLE,
+  SOLO_WIN_COINS,
   START_LINE_X,
   TOTAL_CUP_RACES,
   TRACK_SCREENS,
+  TROPHY_SCHEMA_VERSION,
 } from './constants';
 import type {
   AiCoinsMap,
@@ -23,6 +28,7 @@ import type {
   AnimalId,
   AnimalSpec,
   AnimalTraining,
+  BabyAnimalRental,
   CameraMode,
   CupRanksMap,
   DopingDuration,
@@ -35,12 +41,12 @@ import type {
   RaceModeId,
   RaceResultEntry,
   RunnerState,
+  SoloOutcome,
   TrainingMap,
   TrainingStat,
   TrophyRank,
   TrophyRecord,
 } from './types';
-import { LOMBA_MODE_ID, TROPHY_SCHEMA_VERSION } from './constants';
 
 export const TOTAL_STAT_BARS = 9;
 export const BASE_STAT_BARS = 1;
@@ -1240,6 +1246,240 @@ export function createInitialRunners(
 }
 
 /**
+ * Lintasan Solo (1v1 · 3 Layar) pure helpers:
+ * - Deterministic 5-match cycle: 3 user wins + 2 user losses
+ * - Plain solid white AI rival NOT in the 8-animal roster and with zero play records
+ * - Exact payouts: +250 Koin on Win, +100 Koin on Loss
+ */
+export function getSoloExpectedOutcome(soloCycleIndex: number): SoloOutcome {
+  const len = SOLO_OUTCOME_CYCLE.length;
+  const idx = ((Math.floor(soloCycleIndex) % len) + len) % len;
+  return SOLO_OUTCOME_CYCLE[idx];
+}
+
+export function advanceSoloCycleIndex(soloCycleIndex: number): number {
+  const len = SOLO_OUTCOME_CYCLE.length;
+  return (((Math.floor(soloCycleIndex) % len) + len) % len + 1) % len;
+}
+
+export function calculateSoloCoinReward(playerWon: boolean): number {
+  return playerWon ? SOLO_WIN_COINS : SOLO_LOSE_COINS;
+}
+
+export function createSoloRunners(
+  playerId: AnimalId,
+  soloCycleIndex: number,
+  trainingMap?: TrainingMap,
+  trackScreens = 3,
+): RunnerState[] {
+  const playerSpec = ANIMAL_BY_ID[playerId];
+  const playerTraining = getAnimalTraining(trainingMap, playerId);
+  const playerEffective = getEffectiveAnimalStats(playerSpec, playerTraining, trackScreens);
+
+  // Placeholder technical ID distinct from playerId; never rendered as roster animal or stored in records
+  const soloAiFallbackId: AnimalId = playerId === 'dog' ? 'cat' : 'dog';
+  const expectedOutcome = getSoloExpectedOutcome(soloCycleIndex);
+
+  const humanRunner: RunnerState = {
+    id: playerId,
+    lane: 3,
+    isHuman: true,
+    x: START_LINE_X,
+    speed: 0,
+    stamina: playerEffective.staminaMax,
+    staminaMax: playerEffective.staminaMax,
+    skillCharge: 35,
+    effect: 'none',
+    effectTimer: 0,
+    exhaustedTimer: 0,
+    isSprinting: false,
+    stridePhase: 0,
+    squashX: 1,
+    squashY: 1,
+    rank: 1,
+    finished: false,
+    finishOrder: null,
+    finishTime: null,
+    targetRestX: null,
+    aiDecisionTimer: 0.2,
+    aiWantsSprint: false,
+    aiPaceBias: 1,
+    happeningTriggered: false,
+    hitFlashTimer: 0,
+    training: playerTraining,
+    isSoloWhite: false,
+  };
+
+  const whiteAiRunner: RunnerState = {
+    id: soloAiFallbackId,
+    lane: 6,
+    isHuman: false,
+    x: START_LINE_X,
+    speed: 0,
+    stamina: 260,
+    staminaMax: 260,
+    skillCharge: 0,
+    effect: 'none',
+    effectTimer: 0,
+    exhaustedTimer: 0,
+    isSprinting: false,
+    stridePhase: 1.4,
+    squashX: 1,
+    squashY: 1,
+    rank: 2,
+    finished: false,
+    finishOrder: null,
+    finishTime: null,
+    targetRestX: null,
+    aiDecisionTimer: 0.25,
+    aiWantsSprint: false,
+    aiPaceBias: 1,
+    happeningTriggered: false,
+    hitFlashTimer: 0,
+    training: { speed: 0, stamina: 0, burst: 0 },
+    isSoloWhite: true,
+    soloTargetOutcome: expectedOutcome,
+  };
+
+  return [humanRunner, whiteAiRunner];
+}
+
+// --- Penyewaan Anak Hewan ke AI (Market) ---
+export const BABY_ANIMAL_PRICE = 1000;
+export const BABY_RENTAL_PAYOUT_COINS = 3000;
+export const BABY_RENTAL_DURATION_MS = 24 * 60 * 60 * 1000; // 1 hari (24 jam)
+export const MAX_BABY_ANIMALS = 10;
+
+export function buyBabyAnimal(
+  coins: number,
+  babyAnimalsOwned: number,
+  activeRentalsCount: number,
+): { ok: boolean; coins: number; babyAnimalsOwned: number; cost: number } {
+  const totalOwned = Math.max(0, Math.floor(babyAnimalsOwned)) + Math.max(0, Math.floor(activeRentalsCount));
+  if (totalOwned >= MAX_BABY_ANIMALS || coins < BABY_ANIMAL_PRICE) {
+    return { ok: false, coins, babyAnimalsOwned, cost: BABY_ANIMAL_PRICE };
+  }
+  return {
+    ok: true,
+    coins: coins - BABY_ANIMAL_PRICE,
+    babyAnimalsOwned: babyAnimalsOwned + 1,
+    cost: BABY_ANIMAL_PRICE,
+  };
+}
+
+export function rentBabyAnimalToAi(
+  babyAnimalsOwned: number,
+  rentals: readonly BabyAnimalRental[],
+  playerId: AnimalId,
+  now: number = Date.now(),
+  preferredAiId?: AnimalId,
+  rng: () => number = Math.random,
+): {
+  ok: boolean;
+  babyAnimalsOwned: number;
+  rentals: BabyAnimalRental[];
+  createdRental: BabyAnimalRental | null;
+} {
+  if (babyAnimalsOwned <= 0) {
+    return {
+      ok: false,
+      babyAnimalsOwned,
+      rentals: [...rentals],
+      createdRental: null,
+    };
+  }
+
+  const aiPool = ANIMALS.filter((a) => a.id !== playerId);
+  let renterAiId: AnimalId =
+    preferredAiId && preferredAiId !== playerId ? preferredAiId : aiPool[0]?.id ?? 'dog';
+
+  if (!preferredAiId || preferredAiId === playerId) {
+    const busySet = new Set(rentals.map((r) => r.renterAiId));
+    const idleAis = aiPool.filter((a) => !busySet.has(a.id));
+    const candidates = idleAis.length > 0 ? idleAis : aiPool;
+    const pickIdx = Math.min(candidates.length - 1, Math.floor(rng() * candidates.length));
+    renterAiId = candidates[pickIdx]?.id ?? 'dog';
+  }
+
+  const createdRental: BabyAnimalRental = {
+    id: `baby_rent_${now}_${rentals.length + 1}_${Math.floor(rng() * 1000)}`,
+    renterAiId,
+    rentedAt: now,
+    durationMs: BABY_RENTAL_DURATION_MS,
+    payoutCoins: BABY_RENTAL_PAYOUT_COINS,
+  };
+
+  return {
+    ok: true,
+    babyAnimalsOwned: babyAnimalsOwned - 1,
+    rentals: [...rentals, createdRental],
+    createdRental,
+  };
+}
+
+export function getBabyRentalStatus(
+  rental: BabyAnimalRental,
+  now: number = Date.now(),
+): {
+  elapsedMs: number;
+  remainingMs: number;
+  progress: number;
+  isReady: boolean;
+} {
+  const duration = Math.max(1, rental.durationMs);
+  const elapsedMs = Math.max(0, now - rental.rentedAt);
+  const remainingMs = Math.max(0, duration - elapsedMs);
+  const progress = clamp(elapsedMs / duration, 0, 1);
+  return {
+    elapsedMs,
+    remainingMs,
+    progress,
+    isReady: remainingMs <= 0,
+  };
+}
+
+export function claimBabyAnimalRental(
+  coins: number,
+  babyAnimalsOwned: number,
+  rentals: readonly BabyAnimalRental[],
+  rentalId: string,
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  coins: number;
+  babyAnimalsOwned: number;
+  rentals: BabyAnimalRental[];
+  earnedCoins: number;
+} {
+  const idx = rentals.findIndex((r) => r.id === rentalId);
+  if (idx < 0) {
+    return { ok: false, coins, babyAnimalsOwned, rentals: [...rentals], earnedCoins: 0 };
+  }
+  const target = rentals[idx];
+  const status = getBabyRentalStatus(target, now);
+  if (!status.isReady) {
+    return { ok: false, coins, babyAnimalsOwned, rentals: [...rentals], earnedCoins: 0 };
+  }
+  const nextRentals = rentals.filter((r) => r.id !== rentalId);
+  return {
+    ok: true,
+    coins: coins + target.payoutCoins,
+    babyAnimalsOwned: Math.min(MAX_BABY_ANIMALS - nextRentals.length, babyAnimalsOwned + 1),
+    rentals: nextRentals,
+    earnedCoins: target.payoutCoins,
+  };
+}
+
+export function formatRentalRemaining(remainingMs: number): string {
+  if (remainingMs <= 0) return 'Siap Klaim!';
+  const totalSec = Math.ceil(remainingMs / 1000);
+  const hours = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  return `${String(hours).padStart(2, '0')}j ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}d`;
+}
+
+/**
  * Computes a resting X coordinate inside the final screen's dedicated half-screen finish zone,
  * staggered cleanly by finish order so all 8 animals remain visible past the checkered finish line
  * without clipping past the right edge of the final screen.
@@ -1685,6 +1925,14 @@ export function evaluateAiDecision(
   triggerNap: boolean;
   triggerDoping: DopingDuration | null;
 } {
+  if (runner.isSoloWhite) {
+    return {
+      wantSprint: false,
+      triggerSkill: false,
+      triggerNap: false,
+      triggerDoping: null,
+    };
+  }
   const spec = ANIMAL_BY_ID[runner.id];
   const track = getTrackConfig(trackScreens);
   const effective = getEffectiveAnimalStats(spec, runner.training, trackScreens);
@@ -1869,6 +2117,7 @@ export function stepRunnerPhysics(
   raceElapsedTime: number,
   rng: () => number = Math.random,
   trackScreens: number = TRACK_SCREENS,
+  humanRunner?: RunnerState,
 ): { crossedFinish: boolean; wokeFromNap: boolean; becameExhausted: boolean } {
   const spec = ANIMAL_BY_ID[runner.id];
   const track = getTrackConfig(trackScreens);
@@ -1900,6 +2149,82 @@ export function stepRunnerPhysics(
       runner.x = Math.min(track.worldLength - 50, runner.x);
     }
     return { crossedFinish: false, wokeFromNap: false, becameExhausted: false };
+  }
+
+  // Dedicated Lintasan Solo (1v1) pacing for plain solid white opponent ("Hewan Putih")
+  // Enforces the exact 3-win / 2-loss cycle reliably against any human stat/evolution/doping build
+  if (runner.isSoloWhite) {
+    const hX = humanRunner ? humanRunner.x : runner.x;
+    const hSpeed = humanRunner ? Math.max(humanRunner.speed, 46) : 130;
+    const hProgress = clamp((hX - START_LINE_X) / Math.max(1, track.raceDistance), 0, 1);
+    const outcome: SoloOutcome = runner.soloTargetOutcome ?? 'win';
+
+    runner.stamina = runner.staminaMax;
+    runner.exhaustedTimer = 0;
+    runner.skillCharge = 0;
+    runner.effect = 'none';
+    runner.effectTimer = 0;
+
+    let desiredSpeed = hSpeed;
+    if (outcome === 'win') {
+      // User is scheduled to WIN: stay excitingly close early, then yield cleanly in the final stretch
+      if (humanRunner?.finished) {
+        desiredSpeed = Math.max(hSpeed * 0.95, 130);
+        runner.isSprinting = false;
+      } else {
+        const waveOffset = Math.sin(raceElapsedTime * 2.3) * 16;
+        const desiredX =
+          hProgress < 0.62
+            ? hX + waveOffset - 8
+            : hX - (48 + ((hProgress - 0.62) / 0.38) * 115);
+        desiredSpeed = clamp(hSpeed + (desiredX - runner.x) * 3.0, 28, hSpeed * 1.18 + 30);
+        // Never accidentally cross finish ahead of the user on a scheduled user-win match
+        if (runner.x >= track.finishLineX - 85) {
+          desiredSpeed = Math.min(desiredSpeed, 18);
+        }
+        runner.isSprinting = hProgress < 0.55 && desiredX > runner.x + 12;
+      }
+    } else {
+      // User is scheduled to LOSE: neck-and-neck early, then surge decisively ahead to finish 1st
+      const waveOffset = Math.sin(raceElapsedTime * 2.5) * 14;
+      const desiredLead =
+        hProgress < 0.32
+          ? 14 + waveOffset
+          : 36 + ((hProgress - 0.32) / 0.68) * 155;
+      const desiredX = hX + desiredLead;
+      const minFloor = Math.max(hSpeed * 1.07, 62);
+      const maxCap = Math.max(2200, hSpeed * 2.1 + 320);
+      desiredSpeed = clamp(hSpeed + (desiredX - runner.x) * 4.4, minFloor, maxCap);
+      runner.isSprinting = hProgress >= 0.32;
+    }
+
+    const soloAccel = outcome === 'lose' ? 12.5 : 8.5;
+    runner.speed += (desiredSpeed - runner.speed) * Math.min(1, dt * soloAccel);
+    runner.speed = Math.max(12, runner.speed);
+
+    const prevX = runner.x;
+    const dx = runner.speed * dt;
+    runner.x += dx;
+
+    // Hard safety cap so scheduled user-win never flips even under extreme frame spikes
+    if (outcome === 'win' && !humanRunner?.finished && runner.x >= track.finishLineX - 28) {
+      runner.x = Math.min(runner.x, track.finishLineX - 28);
+    }
+
+    runner.stridePhase += Math.max(0, runner.x - prevX) * 0.068;
+
+    if (prevX < track.finishLineX && runner.x >= track.finishLineX) {
+      runner.finished = true;
+      runner.finishOrder = nextFinishOrder;
+      runner.finishTime = raceElapsedTime;
+      runner.targetRestX = computeFinishRestX(nextFinishOrder, trackScreens);
+      runner.effect = 'none';
+      runner.effectTimer = 0;
+      runner.exhaustedTimer = 0;
+      crossedFinish = true;
+    }
+
+    return { crossedFinish, wokeFromNap: false, becameExhausted: false };
   }
 
   // Charge signature skill steadily during active race (Hard AI charges at full fair speed)

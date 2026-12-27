@@ -29,8 +29,13 @@ export const CAMERA_MAX_X = WORLD_LENGTH - CAMERA_VIEW_WIDTH; // 4000 (Screen 5 
 export const DISTANCE_MARKERS = [4000, 3000, 2000, 1000] as const;
 
 export const DEFAULT_RACE_MODE_ID: RaceModeId = 'menengah';
+export const SOLO_MODE_ID: RaceModeId = 'solo';
 export const LOMBA_MODE_ID: RaceModeId = 'lomba';
 export const TROPHY_SCHEMA_VERSION = 2;
+
+export const SOLO_WIN_COINS = 250;
+export const SOLO_LOSE_COINS = 100;
+export const SOLO_OUTCOME_CYCLE = ['win', 'win', 'lose', 'win', 'lose'] as const;
 
 export const REGULAR_RACE_MODES: readonly RaceModeSpec[] = [
   {
@@ -91,6 +96,16 @@ export const REGULAR_RACE_MODES: readonly RaceModeSpec[] = [
   },
 ] as const;
 
+export const SOLO_RACE_MODE: RaceModeSpec = {
+  id: 'solo',
+  name: 'Lintasan Solo',
+  screens: 3,
+  badge: 'SOLO · 3 LAYAR',
+  desc: 'Duel 1v1 lawan Hewan Putih polos (Menang +250, Kalah +100)',
+  accentColor: '#F8FAFC',
+  isSolo: true,
+};
+
 export const LOMBA_RACE_MODE: RaceModeSpec = {
   id: 'lomba',
   name: 'Lintasan Lomba',
@@ -103,6 +118,7 @@ export const LOMBA_RACE_MODE: RaceModeSpec = {
 
 export const RACE_MODES: readonly RaceModeSpec[] = [
   ...REGULAR_RACE_MODES,
+  SOLO_RACE_MODE,
   LOMBA_RACE_MODE,
 ] as const;
 

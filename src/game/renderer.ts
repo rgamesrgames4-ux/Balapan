@@ -125,6 +125,7 @@ export interface RenderFrameParams {
   isTitleMode: boolean;
   trackScreens?: number;
   isLomba?: boolean;
+  isSolo?: boolean;
   lombaLapNumber?: number;
 }
 
@@ -163,6 +164,7 @@ export function renderRaceCanvas(params: RenderFrameParams): void {
     isTitleMode,
     trackScreens = TRACK_SCREENS,
     isLomba = false,
+    isSolo = false,
     lombaLapNumber = 1,
   } = params;
 
@@ -236,8 +238,8 @@ export function renderRaceCanvas(params: RenderFrameParams): void {
     ctx.setLineDash([]);
   }
 
-  // Painted bold "LOMBA · LAP X/5" turf watermarks across Lintasan Lomba
-  if (isLomba) {
+  // Painted bold "LOMBA · LAP X/5" or "SOLO 1v1 · 3 LAYAR" turf watermarks
+  if (isLomba || isSolo) {
     for (let s = 0; s < track.screens; s++) {
       const centerWorldX = s * 1000 + 540;
       const sx = worldToScreenX(centerWorldX);
@@ -245,10 +247,10 @@ export function renderRaceCanvas(params: RenderFrameParams): void {
       ctx.save();
       ctx.translate(sx, trackTop + trackHeight * 0.5);
       ctx.font = `900 ${Math.max(22, Math.min(44, width * 0.06))}px Outfit, sans-serif`;
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+      ctx.fillStyle = isLomba ? 'rgba(250, 204, 21, 0.22)' : 'rgba(255, 255, 255, 0.18)';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`LOMBA · LAP ${lombaLapNumber}/5`, 0, 0);
+      ctx.fillText(isLomba ? `LOMBA · LAP ${lombaLapNumber}/5` : 'SOLO 1v1 · 3 LAYAR', 0, 0);
       ctx.restore();
     }
   }
@@ -333,8 +335,8 @@ export function renderRaceCanvas(params: RenderFrameParams): void {
     );
   }
 
-  // 9. Anchored Left Lane Number Badges (1..8) like the screenshots
-  drawLeftLaneNumbers(ctx, trackTop, laneHeight, width);
+  // 9. Anchored Left Lane Number Badges (1..8; in Solo 1v1 only active lanes stay crisp)
+  drawLeftLaneNumbers(ctx, trackTop, laneHeight, width, isSolo ? runners : undefined);
 
   // 10. Center Gate Countdown Card (3, 2, 1) — matches Screenshot 1
   if (!isTitleMode && phase === 'gate_countdown' && countdownValue > 0) {
@@ -491,6 +493,7 @@ function drawLeftLaneNumbers(
   trackTop: number,
   laneHeight: number,
   width: number,
+  soloRunners?: readonly RunnerState[],
 ): void {
   const boxSize = Math.max(24, Math.min(32, laneHeight * 0.58));
   const leftMargin = width < 500 ? 10 : 16;
@@ -511,19 +514,27 @@ function drawLeftLaneNumbers(
   ];
 
   for (let i = 0; i < LANE_COUNT; i++) {
+    const laneNum = i + 1;
+    const soloMatch = soloRunners?.find((r) => r.lane === laneNum);
+    if (soloRunners && !soloMatch) continue;
+
     const cy = trackTop + (i + 0.5) * laneHeight;
     const x = leftMargin;
     const y = cy - boxSize / 2;
 
     drawRoundedRect(ctx, x, y, boxSize, boxSize, 6);
-    ctx.fillStyle = laneColors[i];
+    if (soloMatch?.isSoloWhite) {
+      ctx.fillStyle = '#FFFFFF';
+    } else {
+      ctx.fillStyle = laneColors[i];
+    }
     ctx.fill();
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.4;
     ctx.stroke();
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(String(i + 1), x + boxSize / 2, cy + 1);
+    ctx.fillStyle = soloMatch?.isSoloWhite ? '#18151E' : '#FFFFFF';
+    ctx.fillText(soloMatch?.isSoloWhite ? 'AI' : String(laneNum), x + boxSize / 2, cy + 1);
   }
 }
 
@@ -599,7 +610,7 @@ function drawRunnerWithBadges(
   isTitleMode: boolean,
 ): void {
   const spec = ANIMAL_BY_ID[runner.id];
-  const evolution = runner.training.evolution ?? 0;
+  const evolution = runner.isSoloWhite ? 0 : (runner.training.evolution ?? 0);
 
   // Ground shadow (metallic silver aura for Elite, blazing gold-crimson aura for Master)
   ctx.save();
@@ -673,19 +684,23 @@ function drawRunnerWithBadges(
   ctx.rotate(tilt);
   ctx.scale(scale * runner.squashX, scale * runner.squashY * napSquashY);
 
-  drawAnimalSprite(
-    ctx,
-    runner.id,
-    runner.lane,
-    spec.laneColor,
-    runner.stridePhase,
-    runner.effect,
-    isMoving,
-    evolution,
-  );
+  if (runner.isSoloWhite) {
+    drawPlainWhiteSoloSprite(ctx, runner.stridePhase, isMoving);
+  } else {
+    drawAnimalSprite(
+      ctx,
+      runner.id,
+      runner.lane,
+      spec.laneColor,
+      runner.stridePhase,
+      runner.effect,
+      isMoving,
+      evolution,
+    );
+  }
 
   // Mini gold crown for Master evolution on the race track
-  if (evolution === 2) {
+  if (!runner.isSoloWhite && evolution === 2) {
     ctx.fillStyle = '#FACC15';
     ctx.strokeStyle = '#991B1B';
     ctx.lineWidth = 1.6;
@@ -858,6 +873,76 @@ function evoCoat(
   if (role === 'secondary') return '#B91C1C';
   if (role === 'light') return '#FCA5A5';
   return '#991B1B';
+}
+
+/**
+ * Pure solid white mystery animal exclusively for Lintasan Solo (1v1).
+ * No jersey number, no colors, not in the 8-animal roster.
+ */
+function drawPlainWhiteSoloSprite(
+  ctx: CanvasRenderingContext2D,
+  stridePhase: number,
+  isMoving: boolean,
+): void {
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Plain white tail
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 5.5;
+  ctx.beginPath();
+  ctx.moveTo(-18, -1);
+  ctx.quadraticCurveTo(-26, -7 + Math.sin(stridePhase * 1.3) * 3, -23, -12);
+  ctx.stroke();
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 2.8;
+  ctx.stroke();
+
+  // Four plain white legs
+  drawLegs(ctx, stridePhase, isMoving, '#FFFFFF', 11, 5);
+
+  // Sleek solid white body (no saddle, no number)
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.ellipse(-2, 0, 19, 11.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Two pointed solid white ears
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.moveTo(9, -12);
+  ctx.lineTo(12, -21);
+  ctx.lineTo(17, -13);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(16, -13);
+  ctx.lineTo(20, -21);
+  ctx.lineTo(23, -11);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Solid white head
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(15, -6, 10.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Simple minimal dark eye & tiny nose dot
+  ctx.fillStyle = INK;
+  ctx.beginPath();
+  ctx.arc(19, -7.5, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(24.5, -5, 1.8, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 function drawAnimalSprite(

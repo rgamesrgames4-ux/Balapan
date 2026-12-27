@@ -6,6 +6,7 @@ interface AnimalAvatarSvgProps {
   laneColor: string;
   size?: number;
   evolution?: EvolutionTier;
+  isSoloWhite?: boolean;
 }
 
 type CoatRole = 'primary' | 'secondary' | 'light' | 'dark';
@@ -44,7 +45,33 @@ export function AnimalAvatarSvg({
   laneColor,
   size = 44,
   evolution = 0,
+  isSoloWhite = false,
 }: AnimalAvatarSvgProps) {
+  if (isSoloWhite) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 64 64"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
+        data-solo-white="true"
+        className="shrink-0"
+      >
+        <circle cx="32" cy="32" r="30" fill="#1E1B24" stroke="#FFFFFF" strokeWidth="3.5" />
+        <g stroke="#1E1826" strokeWidth="2.6" strokeLinejoin="round">
+          <ellipse cx="28" cy="37" rx="15" ry="10" fill="#FFFFFF" />
+          <polygon points="35,22 38,12 43,21" fill="#FFFFFF" />
+          <polygon points="43,21 47,12 50,23" fill="#FFFFFF" />
+          <circle cx="42" cy="29" r="9.5" fill="#FFFFFF" />
+          <circle cx="45.5" cy="27.5" r="2.2" fill="#1E1826" stroke="none" />
+          <circle cx="50.5" cy="30" r="1.8" fill="#1E1826" stroke="none" />
+        </g>
+      </svg>
+    );
+  }
+
   const isElite = evolution === 1;
   const isMaster = evolution === 2;
   const ringStroke = isMaster ? '#FACC15' : isElite ? '#E2E8F0' : laneColor;

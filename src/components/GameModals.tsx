@@ -95,16 +95,22 @@ export function ResultModal({
             <span>
               {summary.isLomba
                 ? `LINTASAN LOMBA · LAP ${summary.raceNumber}/${summary.totalRaces}`
-                : summary.raceModeName.toUpperCase()}
+                : summary.isSolo
+                  ? 'LINTASAN SOLO · 3 LAYAR · 1v1'
+                  : summary.raceModeName.toUpperCase()}
               {summary.wasPhotoFinish ? ' · FOTO FINISH!' : ''}
             </span>
           </div>
           <h2 className="font-display text-2xl sm:text-3xl font-black text-white">
-            {isVictory
-              ? 'JUARA 1! KEMENANGAN P1!'
-              : isPodium
-                ? `PODIUM #${summary.playerRank} UNTUK P1!`
-                : `P1 FINISH DI POSISI #${summary.playerRank}`}
+            {summary.isSolo
+              ? isVictory
+                ? 'MENANG SOLO! (+250 KOIN)'
+                : 'KALAH SOLO! (+100 KOIN)'
+              : isVictory
+                ? 'JUARA 1! KEMENANGAN P1!'
+                : isPodium
+                  ? `PODIUM #${summary.playerRank} UNTUK P1!`
+                  : `P1 FINISH DI POSISI #${summary.playerRank}`}
           </h2>
         </div>
 
@@ -274,7 +280,7 @@ export function ResultModal({
 
             return (
               <div
-                key={entry.id}
+                key={`${entry.id}_${entry.isSoloWhite ? 'solo' : 'std'}`}
                 className={`px-3 py-1.5 flex items-center justify-between gap-2 ${
                   entry.isHuman ? 'bg-[#EC4899]/18' : ''
                 }`}
@@ -290,6 +296,7 @@ export function ResultModal({
                     lane={entry.lane}
                     laneColor={entry.laneColor}
                     size={28}
+                    isSoloWhite={entry.isSoloWhite}
                   />
                   <span className="font-display text-sm font-extrabold text-white truncate">
                     {entry.name}
@@ -298,10 +305,12 @@ export function ResultModal({
                     className={`px-1.5 py-0.5 rounded text-[10px] font-black leading-none shrink-0 ${
                       entry.isHuman
                         ? 'bg-[#EC4899] text-white'
-                        : 'bg-[#2D2738] text-[#A89BBF]'
+                        : entry.isSoloWhite
+                          ? 'bg-white text-[#18151E]'
+                          : 'bg-[#2D2738] text-[#A89BBF]'
                     }`}
                   >
-                    {entry.isHuman ? 'P1' : 'AI'}
+                    {entry.isHuman ? 'P1' : entry.isSoloWhite ? 'PUTIH · TANPA REKOR' : 'AI'}
                   </span>
                 </div>
                 <span className="font-mono-num text-xs font-bold text-[#C4B8D9] shrink-0">
@@ -328,7 +337,9 @@ export function ResultModal({
               ? summary.completedCup
                 ? 'Mulai Lomba Baru (Lap 1/5)'
                 : `Lanjut Lap Lomba ${summary.raceNumber + 1}/${summary.totalRaces}`
-              : 'Balapan Lagi'}
+              : summary.isSolo
+                ? 'Duel Solo Lagi'
+                : 'Balapan Lagi'}
           </button>
           <button
             type="button"

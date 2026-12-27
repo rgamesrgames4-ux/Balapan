@@ -15,6 +15,7 @@ export type RaceModeId =
   | 'menengah'
   | 'jarak_jauh'
   | 'sangat_panjang'
+  | 'solo'
   | 'lomba';
 
 export interface RaceModeSpec {
@@ -25,6 +26,17 @@ export interface RaceModeSpec {
   desc: string;
   accentColor: string;
   isLomba?: boolean;
+  isSolo?: boolean;
+}
+
+export type SoloOutcome = 'win' | 'lose';
+
+export interface BabyAnimalRental {
+  id: string;
+  renterAiId: AnimalId;
+  rentedAt: number;
+  durationMs: number;
+  payoutCoins: number;
 }
 
 export type TrophyRank = 1 | 2 | 3;
@@ -162,6 +174,8 @@ export interface RunnerState {
   happeningTriggered: boolean;
   hitFlashTimer: number;
   training: AnimalTraining;
+  isSoloWhite?: boolean;
+  soloTargetOutcome?: SoloOutcome;
 }
 
 export interface BroadcastMessage {
@@ -178,6 +192,7 @@ export interface RaceSnapshot {
   raceModeId: RaceModeId;
   raceModeName: string;
   isLomba: boolean;
+  isSolo: boolean;
   phase: RacePhase;
   countdownValue: number; // 3, 2, 1, 0
   elapsedTime: number;
@@ -200,6 +215,7 @@ export interface RaceSnapshot {
     lane: number;
     name: string;
     isHuman: boolean;
+    isSoloWhite?: boolean;
     x: number;
     rank: number;
     finished: boolean;
@@ -213,6 +229,7 @@ export interface RaceResultEntry {
   lane: number;
   name: string;
   isHuman: boolean;
+  isSoloWhite?: boolean;
   rank: number;
   finishTime: number;
   laneColor: string;
@@ -224,6 +241,7 @@ export interface RaceResultSummary {
   raceModeId: RaceModeId;
   raceModeName: string;
   isLomba: boolean;
+  isSolo: boolean;
   playerId: AnimalId;
   playerRank: number;
   playerTime: number;
@@ -265,4 +283,7 @@ export interface PersistedProgress {
   lombaRuns: LombaRunRecord[];
   trophies: TrophyRecord[];
   trophyVersion: number;
+  soloCycleIndex: number;
+  babyAnimalsOwned: number;
+  babyAnimalRentals: BabyAnimalRental[];
 }

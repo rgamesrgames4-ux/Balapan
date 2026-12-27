@@ -13,7 +13,7 @@ import { RaceSelectScreen } from './components/RaceSelectScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 import { TitleScreen } from './components/TitleScreen';
 import { TrainingScreen } from './components/TrainingScreen';
-import { ANIMAL_BY_ID } from './game/animals';
+import { ANIMAL_BY_ID, SOLO_WHITE_RIVAL } from './game/animals';
 import { audioEngine } from './game/audio';
 import {
   getDopingMessage,
@@ -40,15 +40,20 @@ import { ParticlePool, renderRaceCanvas } from './game/renderer';
 import {
   activateRunnerDoping,
   activateRunnerSkill,
+  advanceSoloCycleIndex,
   applyTrainingUpgrade,
   awardAiRaceRewards,
+  buyBabyAnimal,
   buyDopingWithDiamonds,
   calculateCoinReward,
+  calculateSoloCoinReward,
+  claimBabyAnimalRental,
   computeRankings,
   computeRemainingMeters,
   computeTargetCameraX,
   consumeDopingItem,
   createInitialRunners,
+  createSoloRunners,
   evaluateAiDecision,
   exchangeBurstBarForDiamonds,
   exchangeCoinsForDiamonds,
@@ -58,6 +63,7 @@ import {
   getLombaRunNumber,
   isClosePhotoFinish,
   recordLombaRunResult,
+  rentBabyAnimalToAi,
   runPostRaceAiStrategy,
   stepAutonomousAiTraining,
   stepRunnerPhysics,
@@ -86,6 +92,7 @@ interface SimState {
   raceNumber: number;
   raceModeId: RaceModeId;
   isLomba: boolean;
+  isSolo: boolean;
   trackScreens: number;
   playerId: AnimalId;
   cameraMode: CameraMode;
@@ -118,7 +125,7 @@ interface SimState {
 }
 
 function buildSnapshot(sim: SimState): RaceSnapshot {
-  const player = sim.runners.find((r) => r.id === sim.playerId) ?? sim.runners[0];
+  const player = sim.runners.find((r) => r.isHuman) ?? sim.runners[0];
   let leader = sim.runners[0];
   for (let i = 1; i < sim.runners.length; i++) {
     if (sim.runners[i].x > leader.x) leader = sim.runners[i];
@@ -131,6 +138,7 @@ function buildSnapshot(sim: SimState): RaceSnapshot {
     raceModeId: sim.raceModeId,
     raceModeName: RACE_MODE_BY_ID[sim.raceModeId].name,
     isLomba: sim.isLomba,
+    isSolo: sim.isSolo,
     phase: sim.phase,
     countdownValue:
       sim.phase === 'gate_countdown'
@@ -154,13 +162,14 @@ function buildSnapshot(sim: SimState): RaceSnapshot {
     runners: sim.runners.map((r) => ({
       id: r.id,
       lane: r.lane,
-      name: ANIMAL_BY_ID[r.id].name,
+      name: r.isSoloWhite ? SOLO_WHITE_RIVAL.name : ANIMAL_BY_ID[r.id].name,
       isHuman: r.isHuman,
+      isSoloWhite: r.isSoloWhite,
       x: r.x,
       rank: r.rank,
       finished: r.finished,
       finishTime: r.finishTime,
-      laneColor: ANIMAL_BY_ID[r.id].laneColor,
+      laneColor: r.isSoloWhite ? SOLO_WHITE_RIVAL.laneColor : ANIMAL_BY_ID[r.id].laneColor,
     })),
   };
 }
@@ -171,19 +180,28 @@ function createSimState(
 ): SimState {
   const mode = RACE_MODE_BY_ID[progress.selectedRaceMode];
   const isLomba = Boolean(mode.isLomba);
+  const isSolo = Boolean(mode.isSolo) && shellState === 'playing';
   const lombaLapNum = isLomba ? getLombaRunNumber(progress.lombaRuns) : 1;
-  const runners = createInitialRunners(
-    progress.selectedAnimalId,
-    Math.random,
-    progress.training,
-    progress.aiTraining,
-  );
+  const runners = isSolo
+    ? createSoloRunners(
+        progress.selectedAnimalId,
+        progress.soloCycleIndex,
+        progress.training,
+        mode.screens,
+      )
+    : createInitialRunners(
+        progress.selectedAnimalId,
+        Math.random,
+        progress.training,
+        progress.aiTraining,
+      );
   return {
     shellState,
     phase: 'gate_countdown',
     raceNumber: lombaLapNum,
     raceModeId: mode.id,
     isLomba,
+    isSolo,
     trackScreens: mode.screens,
     playerId: progress.selectedAnimalId,
     cameraMode: 'leader',
@@ -207,7 +225,7 @@ function createSimState(
     sprintAudioCooldown: 0,
     dustSpawnAccum: 0,
     titleTime: 0,
-    broadcast: getGateCountdownMessage(lombaLapNum, mode.screens, mode.name),
+    broadcast: getGateCountdownMessage(lombaLapNum, mode.screens, mode.name, isSolo),
     sprintHeld: false,
     touchSprintHeld: false,
     skillQueued: false,
@@ -297,18 +315,28 @@ export default function App() {
     ) => {
       const resolvedModeId = raceModeId ?? progressRef.current.selectedRaceMode;
       const mode = RACE_MODE_BY_ID[resolvedModeId];
-      const runners = createInitialRunners(
-        playerId,
-        Math.random,
-        progressRef.current.training,
-        progressRef.current.aiTraining,
-      );
+      const isSolo = Boolean(mode.isSolo);
+      const runners =
+        isSolo && targetShell === 'playing'
+          ? createSoloRunners(
+              playerId,
+              progressRef.current.soloCycleIndex,
+              progressRef.current.training,
+              mode.screens,
+            )
+          : createInitialRunners(
+              playerId,
+              Math.random,
+              progressRef.current.training,
+              progressRef.current.aiTraining,
+            );
       const sim = simRef.current;
       sim.shellState = targetShell;
       sim.phase = 'gate_countdown';
       sim.raceNumber = raceNum;
       sim.raceModeId = mode.id;
       sim.isLomba = Boolean(mode.isLomba);
+      sim.isSolo = isSolo && targetShell === 'playing';
       sim.trackScreens = mode.screens;
       sim.playerId = playerId;
       sim.runners = runners;
@@ -330,7 +358,7 @@ export default function App() {
       sim.shakeTrauma = 0;
       sim.sprintAudioCooldown = 0;
       sim.dustSpawnAccum = 0;
-      sim.broadcast = getGateCountdownMessage(raceNum, mode.screens, mode.name);
+      sim.broadcast = getGateCountdownMessage(raceNum, mode.screens, mode.name, sim.isSolo);
       sim.sprintHeld = false;
       sim.touchSprintHeld = false;
       sim.skillQueued = false;
@@ -355,6 +383,7 @@ export default function App() {
     // Live preview P1 badge on the background starting gate track
     const sim = simRef.current;
     sim.playerId = id;
+    sim.isSolo = false;
     sim.runners = createInitialRunners(
       id,
       Math.random,
@@ -623,6 +652,77 @@ export default function App() {
     saveProgress(updated);
   }, []);
 
+  const handleBuyBabyAnimal = useCallback((): boolean => {
+    audioEngine.unlock();
+    const current = progressRef.current;
+    const outcome = buyBabyAnimal(
+      current.coins,
+      current.babyAnimalsOwned,
+      current.babyAnimalRentals.length,
+    );
+    if (!outcome.ok) return false;
+    const updated: PersistedProgress = {
+      ...current,
+      coins: outcome.coins,
+      babyAnimalsOwned: outcome.babyAnimalsOwned,
+    };
+    progressRef.current = updated;
+    setProgress(updated);
+    saveProgress(updated);
+    audioEngine.playCoinChime();
+    return true;
+  }, []);
+
+  const handleRentBabyAnimal = useCallback((): { ok: boolean; renterName?: string } => {
+    audioEngine.unlock();
+    const current = progressRef.current;
+    const outcome = rentBabyAnimalToAi(
+      current.babyAnimalsOwned,
+      current.babyAnimalRentals,
+      current.selectedAnimalId,
+      Date.now(),
+    );
+    if (!outcome.ok || !outcome.createdRental) return { ok: false };
+    const updated: PersistedProgress = {
+      ...current,
+      babyAnimalsOwned: outcome.babyAnimalsOwned,
+      babyAnimalRentals: outcome.rentals,
+    };
+    progressRef.current = updated;
+    setProgress(updated);
+    saveProgress(updated);
+    audioEngine.playSelectClick();
+    return {
+      ok: true,
+      renterName: ANIMAL_BY_ID[outcome.createdRental.renterAiId].name,
+    };
+  }, []);
+
+  const handleClaimBabyRental = useCallback((rentalId: string): boolean => {
+    audioEngine.unlock();
+    const current = progressRef.current;
+    const outcome = claimBabyAnimalRental(
+      current.coins,
+      current.babyAnimalsOwned,
+      current.babyAnimalRentals,
+      rentalId,
+      Date.now(),
+    );
+    if (!outcome.ok) return false;
+    const updated: PersistedProgress = {
+      ...current,
+      coins: outcome.coins,
+      bestCoins: Math.max(current.bestCoins, outcome.coins),
+      babyAnimalsOwned: outcome.babyAnimalsOwned,
+      babyAnimalRentals: outcome.rentals,
+    };
+    progressRef.current = updated;
+    setProgress(updated);
+    saveProgress(updated);
+    audioEngine.playCoinChime();
+    return true;
+  }, []);
+
   const handleOpenRaceSelect = useCallback(() => {
     audioEngine.unlock();
     audioEngine.playSelectClick();
@@ -654,6 +754,7 @@ export default function App() {
     const mode = RACE_MODE_BY_ID[modeId];
     simRef.current.raceModeId = mode.id;
     simRef.current.isLomba = Boolean(mode.isLomba);
+    simRef.current.isSolo = Boolean(mode.isSolo);
     simRef.current.trackScreens = mode.screens;
   }, []);
 
@@ -953,17 +1054,74 @@ export default function App() {
         return {
           id: r.id,
           lane: r.lane,
-          name: ANIMAL_BY_ID[r.id].name,
+          name: r.isSoloWhite ? SOLO_WHITE_RIVAL.name : ANIMAL_BY_ID[r.id].name,
           isHuman: r.isHuman,
+          isSoloWhite: r.isSoloWhite,
           rank,
           finishTime: estTime,
-          laneColor: ANIMAL_BY_ID[r.id].laneColor,
+          laneColor: r.isSoloWhite ? SOLO_WHITE_RIVAL.laneColor : ANIMAL_BY_ID[r.id].laneColor,
         };
       });
 
-      const playerEntry = standings.find((e) => e.id === sim.playerId) ?? standings[0];
-      const coinsEarned = calculateCoinReward(playerEntry.rank);
+      const playerEntry = standings.find((e) => e.isHuman) ?? standings[0];
       const currentProg = progressRef.current;
+
+      if (sim.isSolo) {
+        // Lintasan Solo: exact +250 Koin on Win / +100 Koin on Loss, advance 3W/2L cycle,
+        // and leave ZERO play records for the plain white AI opponent!
+        const playerWon = playerEntry.rank === 1;
+        const coinsEarned = calculateSoloCoinReward(playerWon);
+        const newCoins = currentProg.coins + coinsEarned;
+        const newBest = Math.max(currentProg.bestCoins, newCoins);
+        const nextCycleIndex = advanceSoloCycleIndex(currentProg.soloCycleIndex);
+
+        const updatedProg: PersistedProgress = {
+          ...currentProg,
+          coins: newCoins,
+          bestCoins: newBest,
+          soloCycleIndex: nextCycleIndex,
+        };
+        progressRef.current = updatedProg;
+        setProgress(updatedProg);
+        saveProgress(updatedProg);
+
+        audioEngine.playFinishFanfare(playerWon);
+
+        const summary: RaceResultSummary = {
+          raceNumber: 1,
+          totalRaces: 1,
+          raceModeId: sim.raceModeId,
+          raceModeName: RACE_MODE_BY_ID[sim.raceModeId].name,
+          isLomba: false,
+          isSolo: true,
+          playerId: sim.playerId,
+          playerRank: playerEntry.rank,
+          playerTime: playerEntry.finishTime,
+          wasPhotoFinish: sim.wasPhotoFinish,
+          coinsEarned,
+          lombaBonusCoins: 0,
+          lombaBonusDiamonds: 0,
+          totalCoins: newCoins,
+          totalDiamonds: currentProg.diamonds,
+          bestCoins: newBest,
+          cupRanksHistory: [],
+          lombaRunsHistory: [],
+          completedCup: false,
+          awardedTrophy: null,
+          awardedAiTrophies: [],
+          standings,
+        };
+
+        sim.shellState = 'gameover';
+        document.body.dataset.state = 'gameover';
+        setResultSummary(summary);
+        setShellState('gameover');
+        setHudSnapshot(buildSnapshot(sim));
+        needsRedraw = true;
+        return;
+      }
+
+      const coinsEarned = calculateCoinReward(playerEntry.rank);
 
       const lombaOutcome = sim.isLomba
         ? recordLombaRunResult(
@@ -1026,6 +1184,7 @@ export default function App() {
         raceModeId: sim.raceModeId,
         raceModeName: RACE_MODE_BY_ID[sim.raceModeId].name,
         isLomba: sim.isLomba,
+        isSolo: false,
         playerId: sim.playerId,
         playerRank: playerEntry.rank,
         playerTime: playerEntry.finishTime,
@@ -1097,7 +1256,7 @@ export default function App() {
               sim.leadAnnounceCooldown = 2.8;
               audioEngine.playCountdownBeep(true);
               audioEngine.playGateClang();
-              sim.broadcast = getRaceStartMessage(sim.playerId);
+              sim.broadcast = getRaceStartMessage(sim.playerId, sim.isSolo);
               forceHudSync = true;
             }
           } else {
@@ -1120,6 +1279,7 @@ export default function App() {
                     sim.winnerId,
                     sim.playerId,
                     true,
+                    sim.isSolo,
                   );
                 }
                 forceHudSync = true;
@@ -1197,7 +1357,7 @@ export default function App() {
                     }
                   }
                 }
-              } else if (!r.finished) {
+              } else if (!r.finished && !r.isSoloWhite) {
                 r.aiDecisionTimer -= simDt;
                 if (r.aiDecisionTimer <= 0) {
                   r.aiDecisionTimer = 0.16 + Math.random() * 0.14;
@@ -1252,7 +1412,7 @@ export default function App() {
                   } else if (decision.triggerSkill && activateRunnerSkill(r)) {
                     audioEngine.playSkillBurst();
                     if (sim.leadAnnounceCooldown <= 0.4) {
-                      sim.broadcast = getSkillMessage(r.id, sim.playerId);
+                      sim.broadcast = getSkillMessage(r.id, sim.playerId, sim.isSolo);
                       sim.leadAnnounceCooldown = 2.0;
                       forceHudSync = true;
                     }
@@ -1273,6 +1433,7 @@ export default function App() {
                 wantsSprint = r.aiWantsSprint;
               }
 
+              const humanRef = sim.runners.find((rn) => rn.isHuman);
               const stepRes = stepRunnerPhysics(
                 r,
                 simDt,
@@ -1281,6 +1442,7 @@ export default function App() {
                 sim.elapsedTime,
                 Math.random,
                 sim.trackScreens,
+                humanRef,
               );
 
               if (r.isHuman && r.isSprinting && sim.sprintAudioCooldown <= 0) {
@@ -1332,6 +1494,7 @@ export default function App() {
                       r.id,
                       runner2.id,
                       sim.playerId,
+                      sim.isSolo,
                     );
                   } else {
                     sim.phase = 'finishing';
@@ -1340,6 +1503,7 @@ export default function App() {
                       r.id,
                       sim.playerId,
                       false,
+                      sim.isSolo,
                     );
                   }
                   forceHudSync = true;
@@ -1366,6 +1530,7 @@ export default function App() {
                   newLeaderId,
                   sim.playerId,
                   sim.trackScreens,
+                  sim.isSolo,
                 );
                 sim.leadAnnounceCooldown = 2.4;
                 forceHudSync = true;
@@ -1379,6 +1544,7 @@ export default function App() {
                   sim.playerId,
                   computeRemainingMeters(currentLeader.x, sim.trackScreens),
                   sim.trackScreens,
+                  sim.isSolo,
                 );
                 sim.leadAnnounceCooldown = 2.6;
                 forceHudSync = true;
@@ -1490,6 +1656,7 @@ export default function App() {
             isTitleMode: sim.shellState === 'title',
             trackScreens: sim.trackScreens,
             isLomba: sim.isLomba,
+            isSolo: sim.isSolo,
             lombaLapNumber: sim.raceNumber,
           });
           const drawElapsed = performance.now() - drawStart;
@@ -1537,6 +1704,7 @@ export default function App() {
           totalRaces={hudSnapshot.totalRaces}
           raceModeName={hudSnapshot.raceModeName}
           isLomba={hudSnapshot.isLomba}
+          isSolo={hudSnapshot.isSolo}
           coins={progress.coins}
           bestCoins={progress.bestCoins}
           muted={progress.muted}
@@ -1655,7 +1823,7 @@ export default function App() {
         />
       )}
 
-      {/* Market Screen (Speed/Stamina/Burst exchange, Coin -> Diamond, Doping 1-5s) */}
+      {/* Market Screen (Baby Animal Rental, Bar Exchange, Coin -> Diamond, Doping 1-5s) */}
       {shellState === 'title' && titleOverlay === 'market' && (
         <MarketScreen
           selectedAnimalId={progress.selectedAnimalId}
@@ -1664,12 +1832,17 @@ export default function App() {
           training={progress.training}
           dopingInventory={progress.dopingInventory}
           equippedDoping={progress.equippedDoping}
+          babyAnimalsOwned={progress.babyAnimalsOwned}
+          babyAnimalRentals={progress.babyAnimalRentals}
           onExchangeSpeed={handleExchangeSpeed}
           onExchangeStamina={handleExchangeStamina}
           onExchangeBurst={handleExchangeBurst}
           onExchangeDiamonds={handleExchangeDiamonds}
           onBuyDoping={handleBuyDoping}
           onEquipDoping={handleEquipDoping}
+          onBuyBabyAnimal={handleBuyBabyAnimal}
+          onRentBabyAnimal={handleRentBabyAnimal}
+          onClaimBabyRental={handleClaimBabyRental}
           onBack={handleCloseMarket}
           onStartRace={handleOpenRaceSelect}
         />
