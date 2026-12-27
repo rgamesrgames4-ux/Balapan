@@ -250,11 +250,41 @@ export default function App() {
   >(titleOverlay);
   titleOverlayRef.current = titleOverlay;
 
-  // Sync body dataset state for accessibility & automated verification
+  // Sync body dataset state and adaptive BGM mode for menus vs racing
   useEffect(() => {
     document.body.dataset.state = shellState;
     simRef.current.shellState = shellState;
+    if (shellState === 'title') {
+      audioEngine.setMusicMode('menu');
+    } else if (shellState === 'playing') {
+      audioEngine.setMusicMode('race');
+    } else {
+      audioEngine.setMusicMode('none');
+    }
   }, [shellState]);
+
+  // Global first-gesture audio unlock & automatic pause/resume on tab/app backgrounding
+  useEffect(() => {
+    const unlockOnce = () => {
+      audioEngine.unlock();
+    };
+    const onVisibilityChange = () => {
+      audioEngine.setPageHidden(document.hidden);
+    };
+
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    window.addEventListener('touchstart', unlockOnce, { passive: true });
+    window.addEventListener('keydown', unlockOnce);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('touchstart', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      audioEngine.setMusicMode('none');
+    };
+  }, []);
 
   const resetRaceSimulation = useCallback(
     (
@@ -361,6 +391,9 @@ export default function App() {
       const nextMuted = next.volume <= 0;
       audioEngine.setVolume(next.volume);
       audioEngine.setMuted(nextMuted);
+      if (!nextMuted) {
+        audioEngine.unlock();
+      }
       setProgress((prev) => {
         const updated: PersistedProgress = {
           ...prev,
@@ -379,7 +412,7 @@ export default function App() {
 
   const handleTestSettingsSound = useCallback(() => {
     audioEngine.unlock();
-    audioEngine.playSelectClick();
+    audioEngine.playCoinChime();
   }, []);
 
   const handleOpenTraining = useCallback(() => {
@@ -428,7 +461,12 @@ export default function App() {
       progressRef.current = updated;
       setProgress(updated);
       saveProgress(updated);
-      audioEngine.playSkillBurst();
+      if (outcome.evolvedTo === 1 || outcome.evolvedTo === 2) {
+        audioEngine.playEvolutionFanfare(outcome.evolvedTo);
+      } else {
+        const nextBar = 1 + (outcome.training[animalId]?.[stat] ?? 0);
+        audioEngine.playTrainUpgrade(nextBar);
+      }
       return { ok: true, evolvedTo: outcome.evolvedTo };
     },
     [],
@@ -473,7 +511,7 @@ export default function App() {
     progressRef.current = updated;
     setProgress(updated);
     saveProgress(updated);
-    audioEngine.playSelectClick();
+    audioEngine.playCoinChime();
     return true;
   }, []);
 
@@ -495,7 +533,7 @@ export default function App() {
     progressRef.current = updated;
     setProgress(updated);
     saveProgress(updated);
-    audioEngine.playSelectClick();
+    audioEngine.playCoinChime();
     return true;
   }, []);
 
@@ -516,7 +554,7 @@ export default function App() {
     progressRef.current = updated;
     setProgress(updated);
     saveProgress(updated);
-    audioEngine.playSelectClick();
+    audioEngine.playCoinChime();
     return true;
   }, []);
 
@@ -537,7 +575,7 @@ export default function App() {
     progressRef.current = updated;
     setProgress(updated);
     saveProgress(updated);
-    audioEngine.playSelectClick();
+    audioEngine.playCoinChime();
     return true;
   }, []);
 
@@ -559,7 +597,7 @@ export default function App() {
     progressRef.current = updated;
     setProgress(updated);
     saveProgress(updated);
-    audioEngine.playSkillBurst();
+    audioEngine.playDopingPowerup();
     return true;
   }, []);
 
@@ -679,6 +717,8 @@ export default function App() {
   }, [resetRaceSimulation]);
 
   const handleTogglePause = useCallback(() => {
+    audioEngine.unlock();
+    audioEngine.playSelectClick();
     setShellState((prev) => {
       if (prev === 'playing') {
         simRef.current.sprintHeld = false;
@@ -696,6 +736,10 @@ export default function App() {
       const nextVolume = !nextMuted && prev.volume <= 0 ? 100 : prev.volume;
       audioEngine.setVolume(nextVolume);
       audioEngine.setMuted(nextMuted);
+      if (!nextMuted) {
+        audioEngine.unlock();
+        audioEngine.playSelectClick();
+      }
       const next = { ...prev, muted: nextMuted, volume: nextVolume };
       saveProgress(next);
       return next;
@@ -703,6 +747,8 @@ export default function App() {
   }, []);
 
   const handleToggleCamera = useCallback(() => {
+    audioEngine.unlock();
+    audioEngine.playSelectClick();
     setCameraMode((prev) => {
       const next: CameraMode = prev === 'leader' ? 'player' : 'leader';
       simRef.current.cameraMode = next;
@@ -942,9 +988,11 @@ export default function App() {
       setProgress(updatedProg);
       saveProgress(updatedProg);
 
-      audioEngine.playFinishFanfare(
-        playerEntry.rank <= 3 || Boolean(lombaOutcome?.awardedTrophy),
-      );
+      if (lombaOutcome?.awardedTrophy) {
+        audioEngine.playTrophyUnlock();
+      } else {
+        audioEngine.playFinishFanfare(playerEntry.rank <= 3);
+      }
 
       const summary: RaceResultSummary = {
         raceNumber: sim.raceNumber,
@@ -1084,7 +1132,7 @@ export default function App() {
                     }
                     sim.hitstopTimer = 0.05;
                     sim.shakeTrauma = Math.max(sim.shakeTrauma, 0.65);
-                    audioEngine.playSkillBurst();
+                    audioEngine.playDopingPowerup();
                     sim.broadcast = getDopingMessage(r.id, sim.playerId, dur);
                     forceHudSync = true;
                     for (let p = 0; p < 22; p++) {
@@ -1176,6 +1224,10 @@ export default function App() {
               if (r.isHuman && r.isSprinting && sim.sprintAudioCooldown <= 0) {
                 sim.sprintAudioCooldown = 0.16;
                 audioEngine.playSprintTick();
+              }
+
+              if (r.isHuman && stepRes.becameExhausted) {
+                audioEngine.playExhaustedSigh();
               }
 
               if (stepRes.wokeFromNap) {

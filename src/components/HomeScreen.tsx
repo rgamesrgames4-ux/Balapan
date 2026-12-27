@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Info, LogOut, Phone, Play, RotateCcw, Settings, User, X } from 'lucide-react';
+import { Info, LogOut, Mail, Play, RotateCcw, Settings, User, X } from 'lucide-react';
 import stadiumBg from '../assets/images/home_stadium_bg_1798367251299.jpg';
 
 interface HomeScreenProps {
@@ -256,12 +256,12 @@ export function HomeScreen({
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2">
-                <span className="inline-flex items-center gap-1 font-semibold text-[#A89BBF]">
-                  <Phone className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
+                <span className="inline-flex items-center gap-1 font-semibold text-[#A89BBF] shrink-0">
+                  <Mail className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
                   <span>Hubungi</span>
                 </span>
-                <span className="font-mono-num font-black text-[#4ADE80]">
-                  089512249803
+                <span className="font-mono-num font-black text-[#4ADE80] text-right break-all">
+                  unvioppo@gmail.com
                 </span>
               </div>
             </div>
