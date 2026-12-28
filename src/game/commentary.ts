@@ -14,6 +14,7 @@ export function getGateCountdownMessage(
   trackScreens = 5,
   modeName?: string,
   isSolo = false,
+  bossAnimalId: AnimalId | null = null,
 ): BroadcastMessage {
   const modeLabel = modeName ? `${modeName} (${trackScreens} Layar)` : `Lintasan ${trackScreens} Layar`;
   if (isSolo) {
@@ -24,6 +25,15 @@ export function getGateCountdownMessage(
       analystText: `Jarak ${trackScreens} layar — Menang +250 Koin, Kalah +100 Koin. Lawan putih tanpa rekor main.`,
     };
   }
+  if (bossAnimalId) {
+    const bossName = ANIMAL_BY_ID[bossAnimalId].name;
+    return {
+      mood: 'climax',
+      banner: `BOS MUNCUL · ${bossName} (2× Besar)!`,
+      liveText: `AWAS! BOS ${bossName} berukuran 2× lipat dan 1,5× lebih cepat siap bertanding!`,
+      analystText: `Seluruh 8 hewan siap di gerbang start ${modeLabel}! Waspadai akselerasi sang BOS.`,
+    };
+  }
   return {
     mood: 'normal',
     banner: `Siaran Langsung · ${modeLabel}`,
@@ -32,7 +42,11 @@ export function getGateCountdownMessage(
   };
 }
 
-export function getRaceStartMessage(playerId: AnimalId, isSolo = false): BroadcastMessage {
+export function getRaceStartMessage(
+  playerId: AnimalId,
+  isSolo = false,
+  bossAnimalId: AnimalId | null = null,
+): BroadcastMessage {
   const pName = ANIMAL_BY_ID[playerId].name;
   if (isSolo) {
     return {
@@ -40,6 +54,15 @@ export function getRaceStartMessage(playerId: AnimalId, isSolo = false): Broadca
       banner: 'Gerbang Terbuka · Duel Solo 1v1!',
       liveText: `Duel 2 hewan dimulai! P1 ${pName} melesat melawan ${SOLO_WHITE_RIVAL.name}!`,
       analystText: 'Lintasan Solo 3 layar cepat — jaga kecepatan sampai menyentuh garis finish!',
+    };
+  }
+  if (bossAnimalId) {
+    const bossName = ANIMAL_BY_ID[bossAnimalId].name;
+    return {
+      mood: 'climax',
+      banner: `Start · Tantangan BOS ${bossName}!`,
+      liveText: `Gerbang terbuka! P1 ${pName} menghadapi BOS ${bossName} raksasa!`,
+      analystText: `BOS berlari 1,5× lebih cepat — atur ritme dan manfaatkan tombol PACU di saat tepat!`,
     };
   }
   return {
@@ -108,8 +131,8 @@ export function getDopingMessage(
   }
   return {
     mood: 'climax',
-    banner: `Doping Daya Ledak ${duration} Detik!`,
-    liveText: `${label} mengaktifkan Doping Daya Ledak ${duration} detik! Kecepatan meledak drastis!`,
+    banner: `Doping Daya Ledak 5× (${duration} Detik)!`,
+    liveText: `${label} mengaktifkan Doping Daya Ledak ${duration} detik! Kecepatan melesat 5× lipat!`,
     analystText: `Akselerasi penuh selama ${duration} detik penuh — lawan langsung tertinggal di belakang!`,
   };
 }

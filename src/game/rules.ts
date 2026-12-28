@@ -51,7 +51,7 @@ import type {
 export const TOTAL_STAT_BARS = 9;
 export const BASE_STAT_BARS = 1;
 export const MAX_TRAINING_LEVEL = TOTAL_STAT_BARS - BASE_STAT_BARS; // 8 upgrades -> 9/9 bars
-export const MAX_EVOLUTION_TIER: EvolutionTier = 2; // 0 = Normal, 1 = Elite (Perak), 2 = Master
+export const MAX_EVOLUTION_TIER: EvolutionTier = 4; // 0 = Normal, 1 = Elite (Perak), 2 = Master (Merah), 3 = Putih, 4 = Biru Terang
 // Bar 2: 500, Bar 3: 1500, Bar 4: 2000, Bar 5: 2500, Bar 6: 3000, Bar 7: 3500, Bar 8: 4000, Bar 9: 4500
 export const TRAINING_COSTS = [500, 1500, 2000, 2500, 3000, 3500, 4000, 4500] as const;
 
@@ -86,15 +86,31 @@ export const EVOLUTION_META: Record<
     badgeText: '#FEF08A',
     borderColor: '#FACC15',
   },
+  3: {
+    name: 'Legenda (Putih)',
+    shortLabel: 'PUTIH',
+    badgeBg: '#FFFFFF',
+    badgeText: '#991B1B',
+    borderColor: '#EF4444',
+  },
+  4: {
+    name: 'Biru Terang (Max)',
+    shortLabel: 'BIRU',
+    badgeBg: '#38BDF8',
+    badgeText: '#082F49',
+    borderColor: '#FFFFFF',
+  },
 };
 
-export type StatBarSlotKind = 'empty' | 'normal' | 'gold' | 'red';
+export type StatBarSlotKind = 'empty' | 'normal' | 'gold' | 'red' | 'white' | 'bright_blue';
 
 /**
  * Computes exact bar fill styling per evolution tier:
  * - Normal (0): slots 1..9 use normal stat color
  * - Elite (1, Perak): slot 1 is GOLD (emas), slots 2..9 use normal stat color
- * - Master (2): slot 1 is RED (merah), slots 2..9 are GOLD (emas)
+ * - Master (2, Merah): slot 1 is RED (merah), slots 2..9 are GOLD (emas)
+ * - Legenda (3, Putih): slot 1 is WHITE (putih), slots 2..9 are RED (merah)
+ * - Biru Terang (4): slot 1 is BRIGHT BLUE (biru terang), slots 2..9 are WHITE (putih)
  */
 export function getStatBarSlotStyle(
   evolution: EvolutionTier,
@@ -129,6 +145,34 @@ export function getStatBarSlotStyle(
       borderColor: '#FEF08A',
     };
   }
+  if (evolution === 3) {
+    if (slot === 1) {
+      return {
+        kind: 'white',
+        background: 'linear-gradient(180deg, #FFFFFF 0%, #F1F5F9 60%, #CBD5E1 100%)',
+        borderColor: '#FFFFFF',
+      };
+    }
+    return {
+      kind: 'red',
+      background: 'linear-gradient(180deg, #FCA5A5 0%, #EF4444 50%, #991B1B 100%)',
+      borderColor: '#FCA5A5',
+    };
+  }
+  if (evolution === 4) {
+    if (slot === 1) {
+      return {
+        kind: 'bright_blue',
+        background: 'linear-gradient(180deg, #BAE6FD 0%, #38BDF8 50%, #0284C7 100%)',
+        borderColor: '#7DD3FC',
+      };
+    }
+    return {
+      kind: 'white',
+      background: 'linear-gradient(180deg, #FFFFFF 0%, #F1F5F9 60%, #CBD5E1 100%)',
+      borderColor: '#FFFFFF',
+    };
+  }
   return { kind: 'normal', background: normalColor, borderColor: '#3B334D' };
 }
 
@@ -142,6 +186,7 @@ export const STAMINA_BAR_COIN_VALUE = 250;
 export const BURST_BAR_DIAMOND_VALUE = 1;
 export const COINS_PER_DIAMOND = 500;
 export const DOPING_SPEED_BONUS = 180;
+export const DOPING_SPEED_MULTIPLIER = 5; // Doping Daya Ledak = 5x kecepatan bar latihan hewan
 
 // Exact proportional scaling: 9 bars = 100%, 1 bar = 1/9 x 100% (~11.1%)
 export const RACE_DISTANCE = FINISH_LINE_X - START_LINE_X; // 4322m from start line to finish line
@@ -1202,18 +1247,78 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+export const TARGET_WIN_RATE = 0.51; // 51% win / 49% lose long-run balance
+export const BOSS_UNLOCK_RACES = 5; // Spawn 1 Boss AI once every 5th race (race 5, 10, 15, ...)
+export const BOSS_SIZE_MULTIPLIER = 2; // Boss body is 2x larger
+export const BOSS_SPEED_MULTIPLIER = 1.5; // Boss speed is 1.5x normal AI
+
+/**
+ * Deterministic cumulative 51% win / 49% lose outcome selector.
+ * Across 100 non-Solo races produces exactly 51 wins and 49 losses,
+ * self-correcting seamlessly if currentWins drifts above or below 51%.
+ */
+export function getMatchTargetOutcome(
+  totalRacesPlayed: number,
+  currentWins: number,
+): SoloOutcome {
+  const safePlayed = Math.max(0, Math.floor(totalRacesPlayed));
+  const safeWins = Math.max(0, Math.floor(currentWins));
+  const idealWinsAfterThis = (safePlayed + 1) * TARGET_WIN_RATE;
+  return idealWinsAfterThis - safeWins >= 0.5 ? 'win' : 'lose';
+}
+
+export function shouldSpawnBoss(totalRacesPlayed: number): boolean {
+  const safePlayed = Math.max(0, Math.floor(totalRacesPlayed));
+  return (safePlayed + 1) % BOSS_UNLOCK_RACES === 0;
+}
+
+function getTrainingPowerScore(tr: AnimalTraining): number {
+  const evo = getEvolutionTier(tr);
+  return evo * (TOTAL_STAT_BARS * 3) + tr.speed + tr.stamina + tr.burst;
+}
+
+export function pickBossAnimalId(
+  playerId: AnimalId,
+  aiTrainingMap?: TrainingMap,
+  seedIndex = 0,
+): AnimalId | null {
+  const aiSpecs = ANIMALS.filter((a) => a.id !== playerId);
+  if (aiSpecs.length === 0) return null;
+  let maxScore = -1;
+  for (const spec of aiSpecs) {
+    const score = getTrainingPowerScore(getAnimalTraining(aiTrainingMap, spec.id));
+    if (score > maxScore) maxScore = score;
+  }
+  const topCandidates = aiSpecs.filter(
+    (spec) => getTrainingPowerScore(getAnimalTraining(aiTrainingMap, spec.id)) === maxScore,
+  );
+  const idx = ((Math.floor(seedIndex) % topCandidates.length) + topCandidates.length) % topCandidates.length;
+  return topCandidates[idx]?.id ?? aiSpecs[0].id;
+}
+
 export function createInitialRunners(
   playerId: AnimalId,
   rng: () => number = Math.random,
   trainingMap?: TrainingMap,
   aiTrainingMap?: TrainingMap,
+  totalRacesPlayed = 0,
+  currentWins = 0,
 ): RunnerState[] {
+  const targetOutcome = getMatchTargetOutcome(totalRacesPlayed, currentWins);
+  const bossId = shouldSpawnBoss(totalRacesPlayed)
+    ? pickBossAnimalId(playerId, aiTrainingMap, totalRacesPlayed)
+    : null;
+  // Stealth diamond pacer is the Boss when present, otherwise 1 top AI rival
+  const secretPacerId = bossId ?? pickBossAnimalId(playerId, aiTrainingMap, totalRacesPlayed);
+
   return ANIMALS.map((spec, idx) => {
     const isHuman = spec.id === playerId;
     const training: AnimalTraining = isHuman
       ? getAnimalTraining(trainingMap, spec.id)
       : getAnimalTraining(aiTrainingMap, spec.id);
     const effective = getEffectiveAnimalStats(spec, training);
+    const isBoss = !isHuman && bossId !== null && spec.id === bossId;
+    const isSecretPacer = !isHuman && secretPacerId !== null && spec.id === secretPacerId;
     return {
       id: spec.id,
       lane: spec.lane,
@@ -1241,6 +1346,9 @@ export function createInitialRunners(
       happeningTriggered: false,
       hitFlashTimer: 0,
       training,
+      isBoss,
+      isSecretPacer,
+      secretTargetOutcome: isHuman ? undefined : targetOutcome,
     };
   });
 }
@@ -2227,6 +2335,23 @@ export function stepRunnerPhysics(
     return { crossedFinish, wokeFromNap: false, becameExhausted: false };
   }
 
+  const isStealthPacerActive =
+    !runner.isHuman &&
+    !runner.isSoloWhite &&
+    humanRunner !== undefined &&
+    runner.secretTargetOutcome === 'lose' &&
+    runner.isSecretPacer;
+
+  // Hidden diamond keeps the stealth pacer's stamina topped up and free from loyo/nap pauses
+  if (isStealthPacerActive) {
+    runner.exhaustedTimer = 0;
+    runner.stamina = Math.max(runner.stamina, runner.staminaMax * 0.65);
+    if (runner.effect === 'exhausted' || runner.effect === 'power_nap') {
+      runner.effect = 'none';
+      runner.effectTimer = 0;
+    }
+  }
+
   // Charge signature skill steadily during active race (Hard AI charges at full fair speed)
   const effective = getEffectiveAnimalStats(spec, runner.training, trackScreens);
   if (runner.effect !== 'skill_boost') {
@@ -2305,6 +2430,7 @@ export function stepRunnerPhysics(
   const staminaFrac = runner.stamina / Math.max(1, runner.staminaMax);
   if (
     !effective.neverExhausts &&
+    !isStealthPacerActive &&
     staminaFrac < 0.35 &&
     runner.effect !== 'doping_boost' &&
     runner.effect !== 'skill_boost'
@@ -2315,11 +2441,25 @@ export function stepRunnerPhysics(
   }
 
   if (runner.effect === 'doping_boost') {
-    targetSpeed += DOPING_SPEED_BONUS + effective.sprintBonus * 0.5;
+    const burstBase = Math.max(
+      effective.baseSpeed * DOPING_SPEED_MULTIPLIER,
+      effective.baseSpeed + DOPING_SPEED_BONUS,
+    );
+    targetSpeed =
+      burstBase + closerLateBonus + frontEarlyBonus + wave * 0.5 + (canSprint ? effective.sprintBonus : 0);
+    if (!runner.isHuman) {
+      targetSpeed *= runner.aiPaceBias;
+    }
   } else if (runner.effect === 'skill_boost') {
     targetSpeed += effective.skillBonus;
   } else if (canSprint) {
     targetSpeed += effective.sprintBonus;
+  }
+
+  // Apply Boss 1.5x speed multiplier (only when runner is the single spawned Boss AI)
+  const bossSpeedMult = runner.isBoss ? BOSS_SPEED_MULTIPLIER : 1;
+  if (bossSpeedMult > 1) {
+    targetSpeed *= bossSpeedMult;
   }
 
   // Tiny proportional jitter on AI only to keep races lively
@@ -2327,19 +2467,86 @@ export function stepRunnerPhysics(
     targetSpeed += (rng() - 0.5) * (effective.baseSpeed * 0.06);
   }
 
+  // Stealth AI Diamond balancing (51% win / 49% lose) — invisible to player:
+  // never changes visible training bars, diamond badge, or shows a doping aura/banner!
+  const applyStealthBalance =
+    !runner.isHuman &&
+    !runner.isSoloWhite &&
+    humanRunner !== undefined &&
+    runner.secretTargetOutcome !== undefined;
+  const hProgress = humanRunner
+    ? clamp((humanRunner.x - START_LINE_X) / Math.max(1, track.raceDistance), 0, 1)
+    : 0;
+  const hSpeed = humanRunner ? Math.max(humanRunner.speed, 46) : 130;
+
+  if (applyStealthBalance && humanRunner) {
+    if (runner.secretTargetOutcome === 'lose' && runner.isSecretPacer) {
+      // Quiet hidden diamond boost: stay close early, then surge past P1 to win 1st
+      if (!humanRunner.finished) {
+        const waveOff = Math.sin(raceElapsedTime * 2.4 + runner.lane) * 14;
+        const desiredLead =
+          hProgress < 0.34
+            ? 16 + waveOff
+            : 40 + ((hProgress - 0.34) / 0.66) * 165;
+        const desiredX = humanRunner.x + desiredLead;
+        const minFloor = Math.max(hSpeed * 1.12, targetSpeed, 72);
+        const maxCap = Math.max(2600, hSpeed * 2.5 + 600);
+        targetSpeed = clamp(hSpeed + (desiredX - runner.x) * 6.0, minFloor, maxCap);
+        // Prevent a single high-speed 5x Doping spike from flipping a scheduled 49% loss
+        if (
+          humanRunner.x >= track.finishLineX - Math.max(180, hSpeed * 0.18) &&
+          runner.x <= humanRunner.x + 28
+        ) {
+          runner.speed = Math.max(runner.speed, hSpeed * 1.25 + 320);
+          targetSpeed = Math.max(targetSpeed, runner.speed);
+        }
+      }
+      // Hidden diamond keeps stamina topped up so pacer never gets loyo
+      runner.stamina = Math.max(runner.stamina, runner.staminaMax * 0.65);
+      runner.exhaustedTimer = 0;
+    } else if (runner.secretTargetOutcome === 'win' && !humanRunner.finished) {
+      // Preserve 51% win rule smoothly in the final stretch without looking artificial
+      if (hProgress >= 0.56 && runner.x > humanRunner.x - 16) {
+        const gapAhead = runner.x - (humanRunner.x - 36);
+        const easeFactor = clamp(1 - gapAhead / 140, 0.28, 0.92);
+        targetSpeed = Math.min(targetSpeed, hSpeed * easeFactor);
+      }
+      if (runner.x >= track.finishLineX - 95) {
+        targetSpeed = Math.min(targetSpeed, 18);
+      }
+    }
+  }
+
+  const isStealthPush =
+    applyStealthBalance &&
+    runner.secretTargetOutcome === 'lose' &&
+    runner.isSecretPacer;
   const accelRate =
     runner.effect === 'doping_boost'
-      ? 9.0
-      : runner.effect === 'skill_boost'
-        ? 7.5
-        : 4.8;
+      ? 18.0
+      : isStealthPush
+        ? 18.0
+        : runner.effect === 'skill_boost'
+          ? 7.5
+          : 4.8;
   runner.speed += (targetSpeed - runner.speed) * Math.min(1, dt * accelRate);
   runner.speed = Math.max(8, runner.speed);
 
   const prevX = runner.x;
   const dx = runner.speed * dt;
   runner.x += dx;
-  runner.stridePhase += dx * 0.068;
+
+  // Hard finish-line safety guard so scheduled 51% win never flips on a frame spike
+  if (
+    applyStealthBalance &&
+    humanRunner &&
+    runner.secretTargetOutcome === 'win' &&
+    !humanRunner.finished &&
+    runner.x >= track.finishLineX - 28
+  ) {
+    runner.x = Math.min(runner.x, track.finishLineX - 28);
+  }
+  runner.stridePhase += Math.max(0, runner.x - prevX) * 0.068;
 
   // Stamina consumption following exact (staminaBars / 9) x 100% endurance law
   if (effective.neverExhausts) {
@@ -2349,7 +2556,11 @@ export function stepRunnerPhysics(
     } else {
       runner.stamina = Math.min(runner.staminaMax, runner.stamina + effective.staminaRegen * dt);
     }
-  } else if (runner.effect !== 'doping_boost' && runner.effect !== 'skill_boost') {
+  } else if (
+    !isStealthPacerActive &&
+    runner.effect !== 'doping_boost' &&
+    runner.effect !== 'skill_boost'
+  ) {
     // Distance-based drain: 100% of staminaMax drains over enduranceDistance = (staminaBars/9) * RACE_DISTANCE
     const baseDistDrain = (dx / Math.max(1, effective.enduranceDistance)) * runner.staminaMax;
     const sprintExtraDrain = canSprint ? spec.staminaDrain * 0.55 * dt : 0;

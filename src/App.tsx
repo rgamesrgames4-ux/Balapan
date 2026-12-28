@@ -165,6 +165,7 @@ function buildSnapshot(sim: SimState): RaceSnapshot {
       name: r.isSoloWhite ? SOLO_WHITE_RIVAL.name : ANIMAL_BY_ID[r.id].name,
       isHuman: r.isHuman,
       isSoloWhite: r.isSoloWhite,
+      isBoss: r.isBoss,
       x: r.x,
       rank: r.rank,
       finished: r.finished,
@@ -194,7 +195,11 @@ function createSimState(
         Math.random,
         progress.training,
         progress.aiTraining,
+        shellState === 'playing' ? progress.totalRacesPlayed : 0,
+        shellState === 'playing' ? progress.wins : 0,
       );
+  const bossRunner =
+    shellState === 'playing' && !isSolo ? runners.find((r) => r.isBoss) : undefined;
   return {
     shellState,
     phase: 'gate_countdown',
@@ -225,7 +230,13 @@ function createSimState(
     sprintAudioCooldown: 0,
     dustSpawnAccum: 0,
     titleTime: 0,
-    broadcast: getGateCountdownMessage(lombaLapNum, mode.screens, mode.name, isSolo),
+    broadcast: getGateCountdownMessage(
+      lombaLapNum,
+      mode.screens,
+      mode.name,
+      isSolo,
+      bossRunner?.id ?? null,
+    ),
     sprintHeld: false,
     touchSprintHeld: false,
     skillQueued: false,
@@ -329,7 +340,11 @@ export default function App() {
               Math.random,
               progressRef.current.training,
               progressRef.current.aiTraining,
+              targetShell === 'playing' ? progressRef.current.totalRacesPlayed : 0,
+              targetShell === 'playing' ? progressRef.current.wins : 0,
             );
+      const bossRunner =
+        targetShell === 'playing' && !isSolo ? runners.find((r) => r.isBoss) : undefined;
       const sim = simRef.current;
       sim.shellState = targetShell;
       sim.phase = 'gate_countdown';
@@ -358,7 +373,13 @@ export default function App() {
       sim.shakeTrauma = 0;
       sim.sprintAudioCooldown = 0;
       sim.dustSpawnAccum = 0;
-      sim.broadcast = getGateCountdownMessage(raceNum, mode.screens, mode.name, sim.isSolo);
+      sim.broadcast = getGateCountdownMessage(
+        raceNum,
+        mode.screens,
+        mode.name,
+        sim.isSolo,
+        bossRunner?.id ?? null,
+      );
       sim.sprintHeld = false;
       sim.touchSprintHeld = false;
       sim.skillQueued = false;
@@ -650,6 +671,36 @@ export default function App() {
     progressRef.current = updated;
     setProgress(updated);
     saveProgress(updated);
+  }, []);
+
+  const handleGrantSecretDiamonds = useCallback((amount: number) => {
+    audioEngine.unlock();
+    const safeAmount = Math.max(0, Math.floor(amount));
+    if (safeAmount <= 0) return;
+    const current = progressRef.current;
+    const updated: PersistedProgress = {
+      ...current,
+      diamonds: current.diamonds + safeAmount,
+    };
+    progressRef.current = updated;
+    setProgress(updated);
+    saveProgress(updated);
+    audioEngine.playDopingPowerup();
+  }, []);
+
+  const handleGrantSecretCoins = useCallback((amount: number) => {
+    audioEngine.unlock();
+    const safeAmount = Math.max(0, Math.floor(amount));
+    if (safeAmount <= 0) return;
+    const current = progressRef.current;
+    const updated: PersistedProgress = {
+      ...current,
+      coins: current.coins + safeAmount,
+    };
+    progressRef.current = updated;
+    setProgress(updated);
+    saveProgress(updated);
+    audioEngine.playCoinChime();
   }, []);
 
   const handleBuyBabyAnimal = useCallback((): boolean => {
@@ -1057,6 +1108,7 @@ export default function App() {
           name: r.isSoloWhite ? SOLO_WHITE_RIVAL.name : ANIMAL_BY_ID[r.id].name,
           isHuman: r.isHuman,
           isSoloWhite: r.isSoloWhite,
+          isBoss: r.isBoss,
           rank,
           finishTime: estTime,
           laneColor: r.isSoloWhite ? SOLO_WHITE_RIVAL.laneColor : ANIMAL_BY_ID[r.id].laneColor,
@@ -1153,6 +1205,7 @@ export default function App() {
       const newDiamonds = currentProg.diamonds + lombaBonusDiamonds;
       const newBest = Math.max(currentProg.bestCoins, newCoins);
       const newWins = currentProg.wins + (playerEntry.rank === 1 ? 1 : 0);
+      const newTotalRacesPlayed = currentProg.totalRacesPlayed + 1;
 
       const updatedProg: PersistedProgress = {
         ...currentProg,
@@ -1160,6 +1213,7 @@ export default function App() {
         diamonds: newDiamonds,
         bestCoins: newBest,
         wins: newWins,
+        totalRacesPlayed: newTotalRacesPlayed,
         raceNumber: lombaOutcome ? lombaOutcome.nextRunNumber : 1,
         aiTraining: aiPostRace.aiTraining,
         aiCoins: aiPostRace.aiCoins,
@@ -1256,7 +1310,12 @@ export default function App() {
               sim.leadAnnounceCooldown = 2.8;
               audioEngine.playCountdownBeep(true);
               audioEngine.playGateClang();
-              sim.broadcast = getRaceStartMessage(sim.playerId, sim.isSolo);
+              const bossRunner = !sim.isSolo ? sim.runners.find((r) => r.isBoss) : undefined;
+              sim.broadcast = getRaceStartMessage(
+                sim.playerId,
+                sim.isSolo,
+                bossRunner?.id ?? null,
+              );
               forceHudSync = true;
             }
           } else {
@@ -1372,7 +1431,13 @@ export default function App() {
                     curAiInv,
                   );
                   r.aiWantsSprint = decision.wantSprint;
-                  if (decision.triggerDoping && activateRunnerDoping(r, decision.triggerDoping)) {
+                  const suppressVisibleDoping =
+                    r.isSecretPacer && r.secretTargetOutcome === 'lose';
+                  if (
+                    !suppressVisibleDoping &&
+                    decision.triggerDoping &&
+                    activateRunnerDoping(r, decision.triggerDoping)
+                  ) {
                     const consumed = consumeDopingItem(curAiInv, decision.triggerDoping);
                     if (consumed.ok) {
                       const curProg = progressRef.current;
@@ -1843,6 +1908,8 @@ export default function App() {
           onBuyBabyAnimal={handleBuyBabyAnimal}
           onRentBabyAnimal={handleRentBabyAnimal}
           onClaimBabyRental={handleClaimBabyRental}
+          onGrantSecretDiamonds={handleGrantSecretDiamonds}
+          onGrantSecretCoins={handleGrantSecretCoins}
           onBack={handleCloseMarket}
           onStartRace={handleOpenRaceSelect}
         />

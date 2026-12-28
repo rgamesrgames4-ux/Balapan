@@ -97,7 +97,7 @@ export type CameraMode = 'leader' | 'player';
 
 export type TrainingStat = 'speed' | 'stamina' | 'burst';
 
-export type EvolutionTier = 0 | 1 | 2; // 0 = Normal, 1 = Elite (Perak), 2 = Master
+export type EvolutionTier = 0 | 1 | 2 | 3 | 4; // 0 = Normal, 1 = Elite (Perak), 2 = Master (Merah), 3 = Putih, 4 = Biru Terang
 
 export interface AnimalTraining {
   speed: number; // 0..8 (1..9 bars in current tier)
@@ -176,6 +176,9 @@ export interface RunnerState {
   training: AnimalTraining;
   isSoloWhite?: boolean;
   soloTargetOutcome?: SoloOutcome;
+  isBoss?: boolean;
+  isSecretPacer?: boolean;
+  secretTargetOutcome?: SoloOutcome;
 }
 
 export interface BroadcastMessage {
@@ -216,6 +219,7 @@ export interface RaceSnapshot {
     name: string;
     isHuman: boolean;
     isSoloWhite?: boolean;
+    isBoss?: boolean;
     x: number;
     rank: number;
     finished: boolean;
@@ -230,6 +234,7 @@ export interface RaceResultEntry {
   name: string;
   isHuman: boolean;
   isSoloWhite?: boolean;
+  isBoss?: boolean;
   rank: number;
   finishTime: number;
   laneColor: string;
@@ -265,6 +270,7 @@ export interface PersistedProgress {
   bestCoins: number;
   diamonds: number;
   raceNumber: number;
+  totalRacesPlayed: number;
   wins: number;
   selectedAnimalId: AnimalId;
   selectedRaceMode: RaceModeId;

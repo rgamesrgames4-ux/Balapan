@@ -431,8 +431,12 @@ export function TrainingScreen({
                     : p1Evo === 0
                       ? 'Maks semua 9/9 → Evolusi Elite (Perak)'
                       : p1Evo === 1
-                        ? 'Elite Perak · Maks semua 9/9 → Evolusi Master'
-                        : 'Master · Bar Merah + Emas, kecepatan terus naik!'}
+                        ? 'Elite Perak · Maks semua 9/9 → Evolusi Master (Merah)'
+                        : p1Evo === 2
+                          ? 'Master Merah · Maks semua 9/9 → Evolusi Putih'
+                          : p1Evo === 3
+                            ? 'Legenda Putih · Maks semua 9/9 → Evolusi Biru Terang'
+                            : 'Biru Terang (Max) · Bar Biru Terang + Putih (500%)!'}
                 </p>
               </div>
             </div>

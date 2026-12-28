@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRightLeft,
@@ -59,11 +59,19 @@ interface MarketScreenProps {
   onBuyBabyAnimal: () => boolean;
   onRentBabyAnimal: () => { ok: boolean; renterName?: string };
   onClaimBabyRental: (rentalId: string) => boolean;
+  onGrantSecretDiamonds: (amount: number) => void;
+  onGrantSecretCoins: (amount: number) => void;
   onBack: () => void;
   onStartRace: () => void;
 }
 
 const NINE_SLOTS = Array.from({ length: TOTAL_STAT_BARS }, (_, i) => i + 1);
+const SECRET_HOLD_MS = 2000;
+const SECRET_ARM_WINDOW_MS = 15000;
+const SECRET_DIAMOND_TAPS = 3;
+const SECRET_DIAMOND_BONUS = 1000;
+const SECRET_COIN_TAPS = 5;
+const SECRET_COIN_BONUS = 1_000_000;
 
 export function MarketScreen({
   selectedAnimalId,
@@ -83,6 +91,8 @@ export function MarketScreen({
   onBuyBabyAnimal,
   onRentBabyAnimal,
   onClaimBabyRental,
+  onGrantSecretDiamonds,
+  onGrantSecretCoins,
   onBack,
   onStartRace,
 }: MarketScreenProps) {
@@ -92,6 +102,124 @@ export function MarketScreen({
   const evoMeta = EVOLUTION_META[evo];
   const [notice, setNotice] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [secretArmed, setSecretArmed] = useState(false);
+  const [holdingBack, setHoldingBack] = useState(false);
+
+  const holdTimerRef = useRef<number | null>(null);
+  const disarmTimerRef = useRef<number | null>(null);
+  const secretArmedRef = useRef(false);
+  const skipNextBackClickRef = useRef(false);
+  const armedAtRef = useRef(0);
+  const diamondTapCountRef = useRef(0);
+  const coinTapCountRef = useRef(0);
+
+  const clearHoldTimer = () => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    setHoldingBack(false);
+  };
+
+  const clearDisarmTimer = () => {
+    if (disarmTimerRef.current !== null) {
+      window.clearTimeout(disarmTimerRef.current);
+      disarmTimerRef.current = null;
+    }
+  };
+
+  const disarmSecret = () => {
+    clearDisarmTimer();
+    secretArmedRef.current = false;
+    diamondTapCountRef.current = 0;
+    coinTapCountRef.current = 0;
+    setSecretArmed(false);
+  };
+
+  const scheduleDisarm = () => {
+    clearDisarmTimer();
+    disarmTimerRef.current = window.setTimeout(() => {
+      disarmSecret();
+    }, SECRET_ARM_WINDOW_MS);
+  };
+
+  const handleBackPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    clearHoldTimer();
+    skipNextBackClickRef.current = false;
+    setHoldingBack(true);
+    holdTimerRef.current = window.setTimeout(() => {
+      holdTimerRef.current = null;
+      setHoldingBack(false);
+      skipNextBackClickRef.current = true;
+      armedAtRef.current = Date.now();
+      secretArmedRef.current = true;
+      diamondTapCountRef.current = 0;
+      coinTapCountRef.current = 0;
+      setSecretArmed(true);
+      try {
+        navigator.vibrate?.(40);
+      } catch {
+        // Ignore unsupported vibration API
+      }
+      scheduleDisarm();
+    }, SECRET_HOLD_MS);
+  };
+
+  const handleBackPointerEnd = () => {
+    clearHoldTimer();
+  };
+
+  const handleBackPointerLeave = (e: React.PointerEvent<HTMLButtonElement>) => {
+    // On mobile touch screens, slight thumb roll can fire pointerleave without lifting
+    if (e.pointerType === 'mouse') {
+      clearHoldTimer();
+    }
+  };
+
+  const handleBackClick = () => {
+    if (skipNextBackClickRef.current || Date.now() - armedAtRef.current < 450) {
+      skipNextBackClickRef.current = false;
+      return;
+    }
+    disarmSecret();
+    onBack();
+  };
+
+  const handleDiamondBadgePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!secretArmedRef.current) return;
+    coinTapCountRef.current = 0;
+    diamondTapCountRef.current += 1;
+    if (diamondTapCountRef.current >= SECRET_DIAMOND_TAPS) {
+      disarmSecret();
+      onGrantSecretDiamonds(SECRET_DIAMOND_BONUS);
+      setNotice(`+${SECRET_DIAMOND_BONUS.toLocaleString('id-ID')} Diamond berhasil ditambahkan!`);
+      return;
+    }
+    scheduleDisarm();
+  };
+
+  const handleCoinBadgePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!secretArmedRef.current) return;
+    diamondTapCountRef.current = 0;
+    coinTapCountRef.current += 1;
+    if (coinTapCountRef.current >= SECRET_COIN_TAPS) {
+      disarmSecret();
+      onGrantSecretCoins(SECRET_COIN_BONUS);
+      setNotice(`+${SECRET_COIN_BONUS.toLocaleString('id-ID')} Koin berhasil ditambahkan!`);
+      return;
+    }
+    scheduleDisarm();
+  };
+
+  useEffect(() => {
+    return () => {
+      clearHoldTimer();
+      clearDisarmTimer();
+    };
+  }, []);
 
   useEffect(() => {
     if (babyAnimalRentals.length === 0) return;
@@ -194,15 +322,27 @@ export function MarketScreen({
       <div className="w-full max-w-3xl mx-auto flex items-center justify-between gap-1.5">
         <button
           type="button"
-          onClick={onBack}
-          className="h-7 sm:h-8 px-2 sm:px-2.5 rounded-lg bg-[#2B2538] hover:bg-[#3A324B] text-white border-2 border-[#4F4469] font-display text-[10px] sm:text-xs font-extrabold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+          data-testid="market-back-btn"
+          onClick={handleBackClick}
+          onPointerDown={handleBackPointerDown}
+          onPointerUp={handleBackPointerEnd}
+          onPointerLeave={handleBackPointerLeave}
+          onPointerCancel={handleBackPointerEnd}
+          onContextMenu={(e) => e.preventDefault()}
+          className={`h-7 sm:h-8 px-2 sm:px-2.5 rounded-lg bg-[#2B2538] hover:bg-[#3A324B] text-white border-2 font-display text-[10px] sm:text-xs font-extrabold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 select-none touch-none [-webkit-touch-callout:none] ${
+            secretArmed
+              ? 'border-[#38BDF8] ring-2 ring-[#38BDF8]/60'
+              : holdingBack
+                ? 'border-[#FACC15]'
+                : 'border-[#4F4469]'
+          }`}
         >
           <ArrowLeft className="w-3 h-3 shrink-0" />
           <span>Kembali</span>
         </button>
 
         <div className="flex flex-col items-center text-center min-w-0">
-          <h1 className="font-display text-xs sm:text-base font-black text-white tracking-wide whitespace-nowrap leading-tight">
+          <h1 className="font-display text-xs sm:text-base font-black text-white tracking-wide whitespace-nowrap truncate max-w-full leading-tight">
             MARKET DERBY
           </h1>
           <span className="text-[10px] sm:text-xs font-extrabold text-[#38BDF8] leading-tight whitespace-nowrap truncate max-w-full">
@@ -211,14 +351,32 @@ export function MarketScreen({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <div className="px-2 py-1 rounded-lg bg-[#221D2B] border-2 border-[#FACC15] font-mono-num text-[10px] sm:text-xs font-extrabold text-[#FACC15] whitespace-nowrap flex items-center gap-1">
+          <button
+            type="button"
+            data-testid="market-coin-badge"
+            onPointerDown={handleCoinBadgePointerDown}
+            onContextMenu={(e) => e.preventDefault()}
+            aria-label="Jumlah Koin"
+            className={`px-2 py-1 rounded-lg bg-[#221D2B] border-2 border-[#FACC15] font-mono-num text-[10px] sm:text-xs font-extrabold text-[#FACC15] whitespace-nowrap flex items-center gap-1 select-none touch-none [-webkit-touch-callout:none] cursor-pointer ${
+              secretArmed ? 'ring-2 ring-[#FACC15] animate-pulse' : ''
+            }`}
+          >
             <Coins className="w-3 h-3 shrink-0" />
             <span>{Math.round(coins)}</span>
-          </div>
-          <div className="px-2 py-1 rounded-lg bg-[#221D2B] border-2 border-[#38BDF8] font-mono-num text-[10px] sm:text-xs font-extrabold text-[#38BDF8] whitespace-nowrap flex items-center gap-1">
+          </button>
+          <button
+            type="button"
+            data-testid="market-diamond-badge"
+            onPointerDown={handleDiamondBadgePointerDown}
+            onContextMenu={(e) => e.preventDefault()}
+            aria-label="Jumlah Diamond"
+            className={`px-2 py-1 rounded-lg bg-[#221D2B] border-2 border-[#38BDF8] font-mono-num text-[10px] sm:text-xs font-extrabold text-[#38BDF8] whitespace-nowrap flex items-center gap-1 select-none touch-none [-webkit-touch-callout:none] cursor-pointer ${
+              secretArmed ? 'ring-2 ring-[#38BDF8] animate-pulse' : ''
+            }`}
+          >
             <Gem className="w-3 h-3 shrink-0" />
             <span>{Math.round(diamonds)}</span>
-          </div>
+          </button>
         </div>
       </div>
 
@@ -574,7 +732,7 @@ export function MarketScreen({
             <div className="flex items-center gap-1.5 min-w-0">
               <Zap className="w-4 h-4 text-[#FACC15] fill-current shrink-0" />
               <h2 className="font-display text-xs sm:text-sm font-black text-white truncate">
-                Doping Hewan · Daya Ledak (1–5 Detik)
+                Doping Daya Ledak 5× (1–5 Detik)
               </h2>
             </div>
             <span className="text-[10px] sm:text-xs font-extrabold text-[#FACC15] whitespace-nowrap">

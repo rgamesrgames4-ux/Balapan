@@ -10,6 +10,9 @@ import {
   BABY_ANIMAL_PRICE,
   BABY_RENTAL_DURATION_MS,
   BABY_RENTAL_PAYOUT_COINS,
+  BOSS_SIZE_MULTIPLIER,
+  BOSS_SPEED_MULTIPLIER,
+  BOSS_UNLOCK_RACES,
   BURST_BAR_DIAMOND_VALUE,
   buyBabyAnimal,
   buyDopingWithDiamonds,
@@ -28,6 +31,7 @@ import {
   createSoloRunners,
   determineCupTrophyRank,
   DOPING_CATALOG,
+  DOPING_SPEED_MULTIPLIER,
   evaluateAiDecision,
   exchangeBurstBarForDiamonds,
   exchangeCoinsForDiamonds,
@@ -46,6 +50,7 @@ import {
   getFinishZoneMetrics,
   getLombaRunNumber,
   getLombaTrophyReward,
+  getMatchTargetOutcome,
   getSoloExpectedOutcome,
   getStatBarSlotStyle,
   getTrainingCost,
@@ -61,11 +66,13 @@ import {
   rentBabyAnimalToAi,
   resetTrophiesAndLomba,
   runPostRaceAiStrategy,
+  shouldSpawnBoss,
   SPEED_BAR_COIN_VALUE,
   STAMINA_BAR_COIN_VALUE,
   stepAutonomousAiTraining,
   stepRunnerPhysics,
   summarizeLombaLeaders,
+  TARGET_WIN_RATE,
   TRAINING_COSTS,
   triggerPowerNap,
 } from './rules';
@@ -1046,8 +1053,9 @@ test('20-screen track, v3 full data wipe, and Elite (Perak/Gold Bar 1) -> Master
   assert.equal(cfg20.raceDistance, 19500 - START_LINE_X);
 
   // 2. Legacy v2 wipe on loadProgress resets all records/bars cleanly under v3
-  assert.equal(STORAGE_KEY, 'derby_hewan_5layar_v3');
+  assert.equal(STORAGE_KEY, 'derby_hewan_5layar_v4');
   assert.ok(LEGACY_STORAGE_KEYS.includes('derby_hewan_5layar_v2'));
+  assert.ok(LEGACY_STORAGE_KEYS.includes('derby_hewan_5layar_v3'));
   const store = new Map<string, string>();
   const mockWindow = {
     localStorage: {
@@ -1090,10 +1098,10 @@ test('20-screen track, v3 full data wipe, and Elite (Perak/Gold Bar 1) -> Master
     }
   }
 
-  // 3. Human auto-evolution: Normal 9/9 all 3 stats -> Elite (Perak, evolution 1) at Bar 1 Gold, then trains Bars 2..9
-  assert.equal(MAX_EVOLUTION_TIER, 2);
-  let coins = 1_000_000;
-  let training: Record<string, { speed: number; stamina: number; burst: number; evolution?: 0 | 1 | 2 }> = {
+  // 3. Human auto-evolution: Normal 9/9 -> Elite (1) -> Master (2) -> Putih (3) -> Biru Terang (4)
+  assert.equal(MAX_EVOLUTION_TIER, 4);
+  let coins = 5_000_000;
+  let training: Record<string, { speed: number; stamina: number; burst: number; evolution?: 0 | 1 | 2 | 3 | 4 }> = {
     rabbit: { speed: 8, stamina: 8, burst: 7 }, // 9/9 speed, 9/9 stamina, 8/9 burst
   };
   const normalMaxSpeed = getEffectiveAnimalStats(ANIMAL_BY_ID.rabbit, {
@@ -1141,9 +1149,8 @@ test('20-screen track, v3 full data wipe, and Elite (Perak/Gold Bar 1) -> Master
   assert.ok(eliteBar1Stats.baseSpeed > normalMaxSpeed);
   assert.equal(eliteBar1Stats.neverExhausts, true);
 
-  // Train all 3 stats in Elite from Bar 2 through Bar 9 -> auto-evolves to Master (evolution 2)
+  // Train all 3 stats in Elite -> auto-evolves to Master (evolution 2)
   let evo2Result: ReturnType<typeof applyTrainingUpgrade> | null = null;
-  coins = 1_000_000;
   for (const stat of ['speed', 'stamina', 'burst'] as const) {
     for (let step = 0; step < MAX_TRAINING_LEVEL; step++) {
       const r = applyTrainingUpgrade(coins, training, 'rabbit', stat);
@@ -1165,13 +1172,13 @@ test('20-screen track, v3 full data wipe, and Elite (Perak/Gold Bar 1) -> Master
   assert.equal(getStatBarSlotStyle(2, 2, 5, '#3B82F6').kind, 'gold');
   assert.equal(getStatBarSlotStyle(2, 9, 9, '#3B82F6').kind, 'gold');
 
-  // Train Master Bar 2..9 -> continuously increasing speed up to 300% (1350 m/d)
+  // Train Master Bar 2..9 speed -> 300%
   let prevSpeed = getEffectiveAnimalStats(ANIMAL_BY_ID.rabbit, afterEvo2).baseSpeed;
   assert.equal(getEffectiveAnimalStats(ANIMAL_BY_ID.rabbit, afterEvo2).speedPercent, 211);
   for (let step = 0; step < MAX_TRAINING_LEVEL; step++) {
     const r = applyTrainingUpgrade(coins, training, 'rabbit', 'speed');
     assert.equal(r.ok, true);
-    assert.equal(r.evolvedTo, null); // stays Master while filling bars 2..9
+    assert.equal(r.evolvedTo, null);
     coins = r.coins;
     training = r.training;
     const curSpeed = getEffectiveAnimalStats(
@@ -1185,7 +1192,64 @@ test('20-screen track, v3 full data wipe, and Elite (Perak/Gold Bar 1) -> Master
     getEffectiveAnimalStats(ANIMAL_BY_ID.rabbit, getAnimalTraining(training, 'rabbit')).speedPercent,
     300,
   );
-  // Cannot train past 9/9 in Master
+
+  // Train remaining Master stats (stamina, burst) -> auto-evolves to Legenda Putih (evolution 3)
+  let evo3Result: ReturnType<typeof applyTrainingUpgrade> | null = null;
+  for (const stat of ['stamina', 'burst'] as const) {
+    for (let step = 0; step < MAX_TRAINING_LEVEL; step++) {
+      const r = applyTrainingUpgrade(coins, training, 'rabbit', stat);
+      assert.equal(r.ok, true);
+      coins = r.coins;
+      training = r.training;
+      if (r.evolvedTo !== null) evo3Result = r;
+    }
+  }
+  assert.ok(evo3Result);
+  assert.equal(evo3Result.evolvedTo, 3);
+  const afterEvo3 = getAnimalTraining(training, 'rabbit');
+  assert.equal(getEvolutionTier(afterEvo3), 3);
+  assert.equal(getEffectiveAnimalStats(ANIMAL_BY_ID.rabbit, afterEvo3).speedPercent, 311);
+  // Tier 3 (Putih) bar styles: Bar 1 = white, Bars 2..9 = red
+  assert.equal(getStatBarSlotStyle(3, 1, 1, '#3B82F6').kind, 'white');
+  assert.equal(getStatBarSlotStyle(3, 2, 1, '#3B82F6').kind, 'empty');
+  assert.equal(getStatBarSlotStyle(3, 2, 5, '#3B82F6').kind, 'red');
+  assert.equal(getStatBarSlotStyle(3, 9, 9, '#3B82F6').kind, 'red');
+
+  // Train all 3 stats in Putih -> auto-evolves to Biru Terang (evolution 4)
+  let evo4Result: ReturnType<typeof applyTrainingUpgrade> | null = null;
+  for (const stat of ['speed', 'stamina', 'burst'] as const) {
+    for (let step = 0; step < MAX_TRAINING_LEVEL; step++) {
+      const r = applyTrainingUpgrade(coins, training, 'rabbit', stat);
+      assert.equal(r.ok, true);
+      coins = r.coins;
+      training = r.training;
+      if (r.evolvedTo !== null) evo4Result = r;
+    }
+  }
+  assert.ok(evo4Result);
+  assert.equal(evo4Result.evolvedTo, 4);
+  const afterEvo4 = getAnimalTraining(training, 'rabbit');
+  assert.equal(getEvolutionTier(afterEvo4), 4);
+  assert.equal(getEffectiveAnimalStats(ANIMAL_BY_ID.rabbit, afterEvo4).speedPercent, 411);
+  // Tier 4 (Biru Terang) bar styles: Bar 1 = bright_blue, Bars 2..9 = white
+  assert.equal(getStatBarSlotStyle(4, 1, 1, '#3B82F6').kind, 'bright_blue');
+  assert.equal(getStatBarSlotStyle(4, 2, 1, '#3B82F6').kind, 'empty');
+  assert.equal(getStatBarSlotStyle(4, 2, 5, '#3B82F6').kind, 'white');
+  assert.equal(getStatBarSlotStyle(4, 9, 9, '#3B82F6').kind, 'white');
+
+  // Train Biru Terang speed to 9/9 -> 500% and capped
+  for (let step = 0; step < MAX_TRAINING_LEVEL; step++) {
+    const r = applyTrainingUpgrade(coins, training, 'rabbit', 'speed');
+    assert.equal(r.ok, true);
+    assert.equal(r.evolvedTo, null);
+    coins = r.coins;
+    training = r.training;
+  }
+  assert.equal(
+    getEffectiveAnimalStats(ANIMAL_BY_ID.rabbit, getAnimalTraining(training, 'rabbit')).speedPercent,
+    500,
+  );
+  // Cannot train past 9/9 in final tier (Biru Terang)
   assert.equal(applyTrainingUpgrade(coins, training, 'rabbit', 'speed').ok, false);
 
   // 4. Autonomous AI also evolves to Elite (Perak) when its 3 stats max
@@ -1538,6 +1602,143 @@ test('Market Baby Animal purchase & AI rental: 1000 Koin buy, rent to AI, +3000 
   // Enforces MAX_BABY_ANIMALS cap
   const maxed = buyBabyAnimal(99_999, MAX_BABY_ANIMALS, 0);
   assert.equal(maxed.ok, false);
+});
+
+test('Doping Daya Ledak (Diamond) boosts speed to 5x trained bar speed across Normal, Elite, and Master tiers', () => {
+  assert.equal(DOPING_SPEED_MULTIPLIER, 5);
+  const cases = [
+    { label: 'Normal 1/9', training: {} },
+    { label: 'Normal 9/9', training: { rabbit: { speed: 8, stamina: 8, burst: 8 } } },
+    { label: 'Elite 9/9', training: { rabbit: { speed: 8, stamina: 8, burst: 8, evolution: 1 as const } } },
+    { label: 'Master 9/9', training: { rabbit: { speed: 8, stamina: 8, burst: 8, evolution: 2 as const } } },
+  ];
+
+  for (const c of cases) {
+    const runners = createInitialRunners('rabbit', () => 0.5, c.training);
+    const rabbit = runners.find((r) => r.id === 'rabbit')!;
+    const spec = ANIMAL_BY_ID.rabbit;
+    const effective = getEffectiveAnimalStats(spec, rabbit.training, 20);
+
+    // Measure normal sprint steady speed (no doping)
+    const sprintRunners = createInitialRunners('rabbit', () => 0.5, c.training);
+    const sprintRabbit = sprintRunners.find((r) => r.id === 'rabbit')!;
+    for (let i = 0; i < 40; i++) {
+      stepRunnerPhysics(sprintRabbit, 0.05, true, 1, i * 0.05, () => 0.5, 20);
+    }
+
+    // Activate doping and run 0.35s on a 20-screen track so it hits full 5x burst before finish
+    assert.equal(activateRunnerDoping(rabbit, 5), true);
+    for (let i = 0; i < 7; i++) {
+      stepRunnerPhysics(rabbit, 0.05, false, 1, i * 0.05, () => 0.5, 20);
+    }
+
+    assert.ok(
+      rabbit.speed >= effective.baseSpeed * 4.5,
+      `${c.label}: expected doping speed (${rabbit.speed.toFixed(1)}) >= 4.5x baseSpeed (${(effective.baseSpeed * 4.5).toFixed(1)})`,
+    );
+    assert.ok(
+      rabbit.speed > sprintRabbit.speed * 2.5,
+      `${c.label}: doping speed (${rabbit.speed.toFixed(1)}) must massively beat normal sprint (${sprintRabbit.speed.toFixed(1)})`,
+    );
+  }
+});
+
+test('51% win / 49% lose balance, hidden AI diamond pacing, and single 2x/1.5x Boss AI after 5 races/lombas', () => {
+  assert.equal(TARGET_WIN_RATE, 0.51);
+  assert.equal(BOSS_UNLOCK_RACES, 5);
+  assert.equal(BOSS_SIZE_MULTIPLIER, 2);
+  assert.equal(BOSS_SPEED_MULTIPLIER, 1.5);
+
+  // 1. Over 100 consecutive non-Solo races -> exact 51 wins and 49 losses
+  let wins = 0;
+  let losses = 0;
+  for (let played = 0; played < 100; played++) {
+    const out = getMatchTargetOutcome(played, wins);
+    if (out === 'win') wins++;
+    else losses++;
+  }
+  assert.equal(wins, 51, 'Cumulative 100-race balance must yield 51 wins');
+  assert.equal(losses, 49, 'Cumulative 100-race balance must yield 49 losses');
+
+  // 2. Boss spawns strictly once every 5th race (races 5, 10, 15, 20 -> totalRacesPlayed = 4, 9, 14, 19)
+  const bossAppearances: number[] = [];
+  for (let played = 0; played < 20; played++) {
+    const spawns = shouldSpawnBoss(played);
+    if (spawns) bossAppearances.push(played + 1);
+  }
+  assert.deepEqual(
+    bossAppearances,
+    [5, 10, 15, 20],
+    'Boss must appear strictly on races 5, 10, 15, and 20 (once per 5 races)',
+  );
+
+  const nonBossRunners = createInitialRunners('rabbit', () => 0.5, {}, {}, 5, 3);
+  assert.equal(nonBossRunners.filter((r) => r.isBoss).length, 0, 'Race 6 must NOT have a Boss');
+  const preBossRunners = createInitialRunners('rabbit', () => 0.5, {}, {}, 3, 2);
+  assert.equal(preBossRunners.filter((r) => r.isBoss).length, 0, 'Race 4 must NOT have a Boss');
+
+  const bossRunners = createInitialRunners('rabbit', () => 0.5, {}, {}, 4, 2);
+  const bosses = bossRunners.filter((r) => r.isBoss);
+  assert.equal(bosses.length, 1, 'Must spawn strictly 1 Boss AI on race 5');
+  assert.equal(bosses[0].isHuman, false, 'Boss must always be an AI runner');
+
+  const bossRunners10 = createInitialRunners('rabbit', () => 0.5, {}, {}, 9, 5);
+  assert.equal(bossRunners10.filter((r) => r.isBoss).length, 1, 'Must spawn strictly 1 Boss AI on race 10');
+
+  // 3. Boss runs 1.5x faster than normal AI when both have identical bars (no stealth balance override)
+  const normalAi = preBossRunners.find((r) => r.id === bosses[0].id)!;
+  normalAi.secretTargetOutcome = undefined;
+  const bossAi = { ...bosses[0], secretTargetOutcome: undefined };
+  for (let i = 0; i < 40; i++) {
+    stepRunnerPhysics(normalAi, 0.05, false, 1, i * 0.05, () => 0.5, 20);
+    stepRunnerPhysics(bossAi, 0.05, false, 1, i * 0.05, () => 0.5, 20);
+  }
+  const speedRatio = bossAi.speed / normalAi.speed;
+  assert.ok(
+    speedRatio >= 1.4 && speedRatio <= 1.6,
+    `Boss speed (${bossAi.speed.toFixed(1)}) must be ~1.5x normal AI (${normalAi.speed.toFixed(1)}), got ${speedRatio.toFixed(2)}x`,
+  );
+
+  // 4. Stealth diamond pacer wins invisibly on scheduled 'lose' without showing doping effect,
+  //    and yields cleanly on scheduled 'win'
+  for (const scenario of [
+    { played: 5, currentWins: 3, expected: 'lose' as const }, // (6*0.51)-3 = 0.06 < 0.5 -> lose
+    { played: 6, currentWins: 3, expected: 'win' as const },  // (7*0.51)-3 = 0.57 >= 0.5 -> win
+  ]) {
+    assert.equal(getMatchTargetOutcome(scenario.played, scenario.currentWins), scenario.expected);
+    const runners = createInitialRunners(
+      'rabbit',
+      () => 0.5,
+      { rabbit: { speed: 8, stamina: 8, burst: 8, evolution: 2 } },
+      {},
+      scenario.played,
+      scenario.currentWins,
+    );
+    const human = runners.find((r) => r.isHuman)!;
+    const ais = runners.filter((r) => !r.isHuman);
+    let finishCount = 0;
+    let t = 0;
+    for (let tick = 0; tick < 1200 && finishCount < 2; tick++) {
+      t += 0.05;
+      if (tick === 15) activateRunnerDoping(human, 5);
+      if (stepRunnerPhysics(human, 0.05, true, finishCount + 1, t, () => 0.5, 5, human).crossedFinish) {
+        finishCount++;
+      }
+      for (const ai of ais) {
+        if (stepRunnerPhysics(ai, 0.05, true, finishCount + 1, t, () => 0.5, 5, human).crossedFinish) {
+          finishCount++;
+        }
+        // Stealth balancing must never expose doping_boost effect on the runner
+        assert.notEqual(ai.effect, 'doping_boost');
+      }
+    }
+    const humanWon = human.finishOrder === 1;
+    assert.equal(
+      humanWon,
+      scenario.expected === 'win',
+      `Expected human ${scenario.expected} for scenario played=${scenario.played}, wins=${scenario.currentWins}`,
+    );
+  }
 });
 
 

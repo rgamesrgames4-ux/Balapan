@@ -1,0 +1,149 @@
+name: Build Android AAB
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Version name (mis. 1.0.0)'
+        required: false
+        default: '1.0'
+      version_code:
+        description: 'Version code angka bulat (kosongkan untuk otomatis)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build-aab:
+    name: Build Balapan Hewan AAB
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install web dependencies
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Install Capacitor 7 Android
+        run: npm install --no-save --legacy-peer-deps --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+
+      - name: Generate and sync Android project
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Set Android versionCode and versionName
+        env:
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ github.event.inputs.version_code }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          VERSION_NAME="${INPUT_VERSION_NAME:-1.0}"
+          if [[ "$INPUT_VERSION_CODE" =~ ^[0-9]+$ ]]; then
+            VERSION_CODE="$INPUT_VERSION_CODE"
+          else
+            VERSION_CODE="$RUN_NUMBER"
+          fi
+          if [ -f "android/app/build.gradle" ]; then
+            sed -i -E "s/versionCode[[:space:]]+[0-9]+/versionCode $VERSION_CODE/" android/app/build.gradle
+            sed -i -E "s/versionName[[:space:]]+\"[^\"]+\"/versionName \"$VERSION_NAME\"/" android/app/build.gradle
+          elif [ -f "android/app/build.gradle.kts" ]; then
+            sed -i -E "s/versionCode[[:space:]]*=[[:space:]]*[0-9]+/versionCode = $VERSION_CODE/" android/app/build.gradle.kts
+            sed -i -E "s/versionName[[:space:]]*=[[:space:]]*\"[^\"]+\"/versionName = \"$VERSION_NAME\"/" android/app/build.gradle.kts
+          fi
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "Using versionName=$VERSION_NAME, versionCode=$VERSION_CODE"
+
+      - name: Configure Android SDK and licenses
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "sdk.dir=$SDK_DIR" > android/local.properties
+          SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager || true)"
+          fi
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" || true
+          fi
+
+      - name: Build Release AAB
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew bundleRelease --no-daemon --stacktrace
+
+      - name: Sign AAB (if keystore secrets are configured) and prepare output
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          AAB_PATH="android/app/build/outputs/bundle/release/app-release.aab"
+          if [ ! -f "$AAB_PATH" ]; then
+            echo "AAB file not found at $AAB_PATH"
+            exit 1
+          fi
+
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
+            KEYSTORE_FILE="$RUNNER_TEMP/release.keystore"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            FINAL_KEY_PASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+            OUT_FILE="Balapan-Hewan-v${VERSION_NAME}-signed.aab"
+            cp "$AAB_PATH" "$OUT_FILE"
+            jarsigner \
+              -sigalg SHA256withRSA \
+              -digestalg SHA-256 \
+              -keystore "$KEYSTORE_FILE" \
+              -storepass "$KEYSTORE_PASSWORD" \
+              -keypass "$FINAL_KEY_PASS" \
+              "$OUT_FILE" \
+              "$KEY_ALIAS"
+            jarsigner -verify "$OUT_FILE"
+            rm -f "$KEYSTORE_FILE"
+            echo "Signed AAB created: $OUT_FILE"
+          else
+            OUT_FILE="Balapan-Hewan-v${VERSION_NAME}-unsigned.aab"
+            cp "$AAB_PATH" "$OUT_FILE"
+            echo "::warning::Keystore secrets belum diset. File AAB dibuat dalam kondisi unsigned (perlu tanda tangan sebelum diunggah ke Google Play)."
+            echo "Unsigned AAB created: $OUT_FILE"
+          fi
+
+          echo "AAB_OUTPUT_FILE=$OUT_FILE" >> "$GITHUB_ENV"
+          ls -lh "$OUT_FILE"
+
+      - name: Upload AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Balapan-Hewan-AAB
+          path: ${{ env.AAB_OUTPUT_FILE }}
+          if-no-files-found: error

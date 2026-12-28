@@ -33,10 +33,11 @@ import type {
   TrophyRecord,
 } from './types';
 
-export const STORAGE_KEY = 'derby_hewan_5layar_v3';
+export const STORAGE_KEY = 'derby_hewan_5layar_v4';
 export const LEGACY_STORAGE_KEYS = [
   'derby_hewan_5layar_v1',
   'derby_hewan_5layar_v2',
+  'derby_hewan_5layar_v3',
 ] as const;
 
 const VALID_IDS: readonly AnimalId[] = [
@@ -78,6 +79,7 @@ export function createDefaultProgress(): PersistedProgress {
     bestCoins: INITIAL_COINS,
     diamonds: 0,
     raceNumber: 1,
+    totalRacesPlayed: 0,
     wins: 0,
     selectedAnimalId: 'rabbit',
     selectedRaceMode: DEFAULT_RACE_MODE_ID,
@@ -254,9 +256,9 @@ function sanitizeTraining(raw: unknown): TrainingMap {
       const burst = clampLvl(e.burst);
       const evoRaw =
         typeof e.evolution === 'number' && Number.isFinite(e.evolution)
-          ? Math.max(0, Math.min(2, Math.round(e.evolution)))
+          ? Math.max(0, Math.min(4, Math.round(e.evolution)))
           : 0;
-      const evolution = evoRaw as 0 | 1 | 2;
+      const evolution = evoRaw as 0 | 1 | 2 | 3 | 4;
       if (speed > 0 || stamina > 0 || burst > 0 || evolution > 0) {
         result[id] =
           evolution > 0
@@ -368,6 +370,7 @@ export function loadProgress(): PersistedProgress {
       bestCoins: typeof parsed.bestCoins === 'number' && Number.isFinite(parsed.bestCoins) ? Math.max(INITIAL_COINS, Math.round(parsed.bestCoins)) : INITIAL_COINS,
       diamonds: typeof parsed.diamonds === 'number' && Number.isFinite(parsed.diamonds) ? Math.max(0, Math.floor(parsed.diamonds)) : 0,
       raceNumber: typeof parsed.raceNumber === 'number' && parsed.raceNumber >= 1 && parsed.raceNumber <= 5 ? Math.round(parsed.raceNumber) : 1,
+      totalRacesPlayed: typeof parsed.totalRacesPlayed === 'number' && Number.isFinite(parsed.totalRacesPlayed) ? Math.max(0, Math.floor(parsed.totalRacesPlayed)) : 0,
       wins: typeof parsed.wins === 'number' && parsed.wins >= 0 ? Math.round(parsed.wins) : 0,
       selectedAnimalId,
       selectedRaceMode,

@@ -307,10 +307,18 @@ export function ResultModal({
                         ? 'bg-[#EC4899] text-white'
                         : entry.isSoloWhite
                           ? 'bg-white text-[#18151E]'
-                          : 'bg-[#2D2738] text-[#A89BBF]'
+                          : entry.isBoss
+                            ? 'bg-[#DC2626] text-[#FEF08A] border border-[#FACC15]'
+                            : 'bg-[#2D2738] text-[#A89BBF]'
                     }`}
                   >
-                    {entry.isHuman ? 'P1' : entry.isSoloWhite ? 'PUTIH · TANPA REKOR' : 'AI'}
+                    {entry.isHuman
+                      ? 'P1'
+                      : entry.isSoloWhite
+                        ? 'PUTIH · TANPA REKOR'
+                        : entry.isBoss
+                          ? 'BOS'
+                          : 'AI'}
                   </span>
                 </div>
                 <span className="font-mono-num text-xs font-bold text-[#C4B8D9] shrink-0">

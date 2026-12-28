@@ -26,16 +26,42 @@ function coat(normalHex: string, role: CoatRole, evolution: EvolutionTier): stri
         return '#64748B';
     }
   }
-  // Master (Merah) blazing red palette
+  if (evolution === 2) {
+    // Master (Merah) blazing red palette
+    switch (role) {
+      case 'primary':
+        return '#EF4444';
+      case 'secondary':
+        return '#B91C1C';
+      case 'light':
+        return '#FCA5A5';
+      case 'dark':
+        return '#991B1B';
+    }
+  }
+  if (evolution === 3) {
+    // Legenda (Putih) pure pearl-white palette
+    switch (role) {
+      case 'primary':
+        return '#FFFFFF';
+      case 'secondary':
+        return '#E2E8F0';
+      case 'light':
+        return '#FFFFFF';
+      case 'dark':
+        return '#CBD5E1';
+    }
+  }
+  // Biru Terang (Max, evolution 4) bright sky-blue palette
   switch (role) {
     case 'primary':
-      return '#EF4444';
+      return '#38BDF8';
     case 'secondary':
-      return '#B91C1C';
+      return '#0284C7';
     case 'light':
-      return '#FCA5A5';
+      return '#BAE6FD';
     case 'dark':
-      return '#991B1B';
+      return '#0369A1';
   }
 }
 
@@ -74,8 +100,27 @@ export function AnimalAvatarSvg({
 
   const isElite = evolution === 1;
   const isMaster = evolution === 2;
-  const ringStroke = isMaster ? '#FACC15' : isElite ? '#E2E8F0' : laneColor;
-  const bgFill = isMaster ? '#3B1117' : isElite ? '#334155' : '#2A2433';
+  const isWhiteEvo = evolution === 3;
+  const isBrightBlueEvo = evolution === 4;
+  const hasCrown = isMaster || isWhiteEvo || isBrightBlueEvo;
+  const ringStroke = isBrightBlueEvo
+    ? '#38BDF8'
+    : isWhiteEvo
+      ? '#FFFFFF'
+      : isMaster
+        ? '#FACC15'
+        : isElite
+          ? '#E2E8F0'
+          : laneColor;
+  const bgFill = isBrightBlueEvo
+    ? '#082F49'
+    : isWhiteEvo
+      ? '#450A0A'
+      : isMaster
+        ? '#3B1117'
+        : isElite
+          ? '#334155'
+          : '#2A2433';
 
   return (
     <svg
@@ -94,15 +139,15 @@ export function AnimalAvatarSvg({
         r="30"
         fill={bgFill}
         stroke={ringStroke}
-        strokeWidth={isMaster || isElite ? '4' : '3.5'}
+        strokeWidth={evolution > 0 ? '4' : '3.5'}
       />
-      {isMaster && (
+      {hasCrown && (
         <circle
           cx="32"
           cy="32"
           r="26.5"
           fill="none"
-          stroke="#EF4444"
+          stroke={isBrightBlueEvo ? '#FFFFFF' : '#EF4444'}
           strokeWidth="2.2"
           opacity="0.95"
         />
@@ -210,11 +255,11 @@ export function AnimalAvatarSvg({
           strokeWidth="1.2"
         />
       )}
-      {isMaster && (
+      {hasCrown && (
         <polygon
           points="23,14 26,6 32,11 38,6 41,14"
-          fill="#FACC15"
-          stroke="#991B1B"
+          fill={isBrightBlueEvo ? '#38BDF8' : isWhiteEvo ? '#FFFFFF' : '#FACC15'}
+          stroke={isBrightBlueEvo ? '#FFFFFF' : '#991B1B'}
           strokeWidth="1.8"
           strokeLinejoin="round"
         />
@@ -227,7 +272,17 @@ export function AnimalAvatarSvg({
         width="14"
         height="12"
         rx="3.5"
-        fill={isMaster ? '#B91C1C' : isElite ? '#CBD5E1' : laneColor}
+        fill={
+          isBrightBlueEvo
+            ? '#38BDF8'
+            : isWhiteEvo
+              ? '#F8FAFC'
+              : isMaster
+                ? '#B91C1C'
+                : isElite
+                  ? '#CBD5E1'
+                  : laneColor
+        }
         stroke="#1E1826"
         strokeWidth="2"
       />
@@ -235,7 +290,15 @@ export function AnimalAvatarSvg({
         x="26"
         y="40.5"
         textAnchor="middle"
-        fill={isElite ? '#0F172A' : '#FFFFFF'}
+        fill={
+          isBrightBlueEvo
+            ? '#082F49'
+            : isWhiteEvo
+              ? '#991B1B'
+              : isElite
+                ? '#0F172A'
+                : '#FFFFFF'
+        }
         fontSize="9.5"
         fontWeight="900"
         fontFamily="Outfit, sans-serif"

@@ -318,10 +318,16 @@ export function renderRaceCanvas(params: RenderFrameParams): void {
     Math.min(1.12, Math.min(laneHeight / 62, width / 420)),
   );
 
-  for (let i = 0; i < runners.length; i++) {
-    const runner = runners[i];
+  // 8. Draw all runners in lane order; draw the 2x Boss AI last so it sits cleanly on top
+  const drawOrder = runners.some((r) => r.isBoss)
+    ? [...runners.filter((r) => !r.isBoss), ...runners.filter((r) => r.isBoss)]
+    : runners;
+
+  for (let i = 0; i < drawOrder.length; i++) {
+    const runner = drawOrder[i];
     const sx = worldToScreenX(runner.x);
-    if (sx < -90 || sx > width + 90) continue;
+    const cullMargin = runner.isBoss ? 170 : 90;
+    if (sx < -cullMargin || sx > width + cullMargin) continue;
 
     const laneCenterY = trackTop + (runner.lane - 0.5) * laneHeight;
     drawRunnerWithBadges(
@@ -611,26 +617,51 @@ function drawRunnerWithBadges(
 ): void {
   const spec = ANIMAL_BY_ID[runner.id];
   const evolution = runner.isSoloWhite ? 0 : (runner.training.evolution ?? 0);
+  const spriteScale = runner.isBoss ? scale * 2 : scale;
 
-  // Ground shadow (metallic silver aura for Elite, blazing gold-crimson aura for Master)
+  // Ground shadow (metallic silver aura for Elite, blazing gold-crimson aura for Master, Boss aura)
   ctx.save();
-  if (evolution === 1) {
+  if (runner.isBoss) {
+    ctx.fillStyle = 'rgba(220, 38, 38, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(sx, cy + 16 * spriteScale, 30 * spriteScale, 10 * spriteScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
+    ctx.lineWidth = Math.max(2, 2.2 * scale);
+    ctx.stroke();
+  } else if (evolution === 1) {
     ctx.fillStyle = 'rgba(226, 232, 240, 0.36)';
     ctx.beginPath();
-    ctx.ellipse(sx, cy + 16 * scale, 28 * scale, 9 * scale, 0, 0, Math.PI * 2);
+    ctx.ellipse(sx, cy + 16 * spriteScale, 28 * spriteScale, 9 * spriteScale, 0, 0, Math.PI * 2);
     ctx.fill();
   } else if (evolution === 2) {
     ctx.fillStyle = 'rgba(239, 68, 68, 0.36)';
     ctx.beginPath();
-    ctx.ellipse(sx, cy + 16 * scale, 30 * scale, 10 * scale, 0, 0, Math.PI * 2);
+    ctx.ellipse(sx, cy + 16 * spriteScale, 30 * spriteScale, 10 * spriteScale, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
-    ctx.lineWidth = 2 * scale;
+    ctx.lineWidth = 2 * spriteScale;
+    ctx.stroke();
+  } else if (evolution === 3) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(sx, cy + 16 * spriteScale, 31 * spriteScale, 10.5 * spriteScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.88)';
+    ctx.lineWidth = 2.2 * spriteScale;
+    ctx.stroke();
+  } else if (evolution === 4) {
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(sx, cy + 16 * spriteScale, 32 * spriteScale, 11 * spriteScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.lineWidth = 2.4 * spriteScale;
     ctx.stroke();
   }
   ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
   ctx.beginPath();
-  ctx.ellipse(sx, cy + 17 * scale, 22 * scale, 6.5 * scale, 0, 0, Math.PI * 2);
+  ctx.ellipse(sx, cy + 17 * spriteScale, 22 * spriteScale, 6.5 * spriteScale, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
@@ -680,9 +711,9 @@ function drawRunnerWithBadges(
             : 0;
 
   ctx.save();
-  ctx.translate(sx, cy + (runBounce + idleBob) * scale);
+  ctx.translate(sx, cy + (runBounce + idleBob) * spriteScale);
   ctx.rotate(tilt);
-  ctx.scale(scale * runner.squashX, scale * runner.squashY * napSquashY);
+  ctx.scale(spriteScale * runner.squashX, spriteScale * runner.squashY * napSquashY);
 
   if (runner.isSoloWhite) {
     drawPlainWhiteSoloSprite(ctx, runner.stridePhase, isMoving);
@@ -699,10 +730,16 @@ function drawRunnerWithBadges(
     );
   }
 
-  // Mini gold crown for Master evolution on the race track
-  if (!runner.isSoloWhite && evolution === 2) {
-    ctx.fillStyle = '#FACC15';
-    ctx.strokeStyle = '#991B1B';
+  // Mini crown for Boss OR Master (gold), Legenda Putih (white), and Biru Terang (bright cyan)
+  if (!runner.isSoloWhite && (runner.isBoss || evolution >= 2)) {
+    ctx.fillStyle = runner.isBoss
+      ? '#FACC15'
+      : evolution === 4
+        ? '#38BDF8'
+        : evolution === 3
+          ? '#FFFFFF'
+          : '#FACC15';
+    ctx.strokeStyle = !runner.isBoss && evolution === 4 ? '#FFFFFF' : '#991B1B';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(8, -19);
@@ -752,7 +789,10 @@ function drawRunnerWithBadges(
     const rw = 26 * Math.max(0.85, scale);
     const rh = 16 * Math.max(0.85, scale);
     const rx = sx + 2 * scale - rw / 2;
-    const ry = cy - 26 * scale - rh * 0.6;
+    const rawRy = runner.isBoss
+      ? cy - 28 * spriteScale - rh * 0.45
+      : cy - 26 * scale - rh * 0.6;
+    const ry = Math.max(6, rawRy);
 
     let bg = '#1E1B24';
     let fg = '#FFFFFF';
@@ -779,6 +819,24 @@ function drawRunnerWithBadges(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(rankStr, rx + rw / 2, ry + rh / 2 + 0.5);
+
+    if (runner.isBoss) {
+      const bossW = 34 * Math.max(0.85, scale);
+      const bossH = 15 * Math.max(0.85, scale);
+      const bossX = rx - bossW - 4;
+      drawRoundedRect(ctx, Math.max(4, bossX), ry + (rh - bossH) / 2, bossW, bossH, 4);
+      ctx.fillStyle = '#DC2626';
+      ctx.fill();
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      ctx.font = `900 ${Math.round(9.5 * Math.max(0.85, scale))}px Outfit, sans-serif`;
+      ctx.fillStyle = '#FEF08A';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('BOS', Math.max(4, bossX) + bossW / 2, ry + rh / 2 + 0.5);
+    }
   }
 }
 
@@ -859,7 +917,7 @@ function drawEye(
 function evoCoat(
   normalHex: string,
   role: 'primary' | 'secondary' | 'light' | 'dark',
-  evolution: 0 | 1 | 2,
+  evolution: 0 | 1 | 2 | 3 | 4,
 ): string {
   if (evolution === 0) return normalHex;
   if (evolution === 1) {
@@ -868,11 +926,25 @@ function evoCoat(
     if (role === 'light') return '#F8FAFC';
     return '#64748B';
   }
-  // Evolution 2 (Master): Vivid Red (Merah)
-  if (role === 'primary') return '#EF4444';
-  if (role === 'secondary') return '#B91C1C';
-  if (role === 'light') return '#FCA5A5';
-  return '#991B1B';
+  if (evolution === 2) {
+    // Evolution 2 (Master): Vivid Red (Merah)
+    if (role === 'primary') return '#EF4444';
+    if (role === 'secondary') return '#B91C1C';
+    if (role === 'light') return '#FCA5A5';
+    return '#991B1B';
+  }
+  if (evolution === 3) {
+    // Evolution 3 (Legenda): Pure White (Putih)
+    if (role === 'primary') return '#FFFFFF';
+    if (role === 'secondary') return '#E2E8F0';
+    if (role === 'light') return '#FFFFFF';
+    return '#CBD5E1';
+  }
+  // Evolution 4 (Biru Terang): Bright Sky Blue (Biru Terang)
+  if (role === 'primary') return '#38BDF8';
+  if (role === 'secondary') return '#0284C7';
+  if (role === 'light') return '#BAE6FD';
+  return '#0369A1';
 }
 
 /**
@@ -953,13 +1025,22 @@ function drawAnimalSprite(
   stridePhase: number,
   effect: RunnerState['effect'],
   isMoving: boolean,
-  evolution: 0 | 1 | 2 = 0,
+  evolution: 0 | 1 | 2 | 3 | 4 = 0,
 ): void {
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   const c = (hex: string, role: 'primary' | 'secondary' | 'light' | 'dark') =>
     evoCoat(hex, role, evolution);
-  const saddleColor = evolution === 2 ? '#B91C1C' : evolution === 1 ? '#94A3B8' : laneColor;
+  const saddleColor =
+    evolution === 4
+      ? '#38BDF8'
+      : evolution === 3
+        ? '#F8FAFC'
+        : evolution === 2
+          ? '#B91C1C'
+          : evolution === 1
+            ? '#94A3B8'
+            : laneColor;
 
   switch (id) {
     case 'dog': {
